@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Camoufox</string>
+    <string name="vpn_channel_name">VPN connection</string>
+    <string name="vpn_channel_desc">Shows the status of the Proton VPN connection</string>
+    <string name="vpn_notification_title">Camoufox VPN</string>
+    <string name="vpn_notification_text">Protecting your connection</string>
+    <string name="download_channel_name">Downloads</string>
+    <string name="download_channel_desc">File download progress</string>
+    <string name="home_url">https://duckduckgo.com</string>
+</resources>

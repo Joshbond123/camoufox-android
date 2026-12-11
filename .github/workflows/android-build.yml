@@ -1,0 +1,166 @@
+name: Android build, tests and emulator matrix
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ------------------------------------------------------------------
+  # 1) Assemble the real APK + run the JVM unit test suite.
+  #    VPN coverage in this job is MOCKED ONLY: SRP oracle vectors and
+  #    fixture-based API tests run without network and without secrets.
+  # ------------------------------------------------------------------
+  unit-and-build:
+    name: "Build APK + unit tests (mocked VPN)"
+    runs-on: ubuntu-latest
+    env:
+      GRADLE_OPTS: "-Xmx3g -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=4"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Unit tests (mocked VPN — SRP oracle, fixtures; no network)
+        run: ./gradlew --no-daemon testReleaseUnitTest
+
+      - name: Assemble release APK (all three ABIs)
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Assemble debug APK (emulator install target)
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Upload unit test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-report-mocked-vpn
+          path: app/build/reports/tests/
+          if-no-files-found: warn
+
+      - name: Upload release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: camoufox-android-release
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Upload debug APK (emulator)
+        uses: actions/upload-artifact@v4
+        with:
+          name: camoufox-android-debug
+          path: app/build/outputs/apk/debug/*.apk
+
+  # ------------------------------------------------------------------
+  # 2) Emulator matrix: min supported API (26) + a recent API (35),
+  #    x86_64 ABI (the APK also ships arm64-v8a/armeabi-v7a; those are
+  #    covered by the ABI filter in build.gradle and run on physical
+  #    ARM devices). Runs the instrumentation smoke suite against the
+  #    real Gecko engine.
+  #    NOTE: REAL Proton VPN connection tests are intentionally NOT run
+  #    here — they require live credentials and are executed only on a
+  #    physical device (docs/BUILD_INSTRUCTIONS.md §VPN testing).
+  # ------------------------------------------------------------------
+  instrumentation-emulator:
+    name: "Emulator tests (API ${{ matrix.api-level }}, mocked VPN)"
+    needs: unit-and-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api-level: 26
+            target: default
+            arch: x86_64
+            tag: default
+          - api-level: 35
+            target: google_apis
+            arch: x86_64
+            tag: google_apis
+    env:
+      GRADLE_OPTS: "-Xmx3g -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=4"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: wrapper
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run instrumentation tests on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: ${{ matrix.target }}
+          arch: ${{ matrix.arch }}
+          profile: pixel_6
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: ./gradlew --no-daemon connectedDebugAndroidTest
+
+      - name: Upload instrumentation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: instrumentation-report-api-${{ matrix.api-level }}
+          path: |
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+          if-no-files-found: warn
+
+  # ------------------------------------------------------------------
+  # 3) Release build is additionally verified on push to main and the
+  #    artifacts are published as workflow artifacts (APK + docs).
+  # ------------------------------------------------------------------
+  release-artifacts:
+    name: "Publish APK artifacts"
+    needs: [unit-and-build, instrumentation-emulator]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: camoufox-android-release
+          path: dist
+
+      - name: Upload final artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: camoufox-android-apk
+          path: dist/*.apk

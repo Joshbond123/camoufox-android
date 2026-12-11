@@ -1,0 +1,22 @@
+{
+  "manifest_version": 2,
+  "name": "Camoufox Stealth",
+  "version": "1.0.0",
+  "description": "Camoufox anti-fingerprinting consistency layer (navigator, screen, WebGL, audio, timezone) for Firefox 159 desktop identities.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "camoufox-stealth@camoufox.browser",
+      "strict_min_version": "115.0"
+    }
+  },
+  "permissions": ["<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["stealth.js"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_about_blank": true
+    }
+  ]
+}
