@@ -298,14 +298,20 @@ WO4BAMcm1u02t4VKw++ttECPt+HUgPUq5pqQWe5Q2cW4TMsE
         if (textStart <= 0) throw SrpException("pm-srp: malformed clearsigned message")
         val text = signedMessage.substring(textStart, sigStart)
 
-        // RFC 4880 §7.1 canonicalization: strip trailing spaces/tabs per line,
-        // normalize line endings to CRLF, keep the final line ending.
+        // Canonical form exactly as go-crypto clearsign.Decode builds
+        // block.Bytes (what go-srp verifies against): dash-unescape, strip
+        // trailing spaces/tabs per line, join lines with CRLF, and do NOT
+        // append a trailing CRLF after the last line (the final CRLF is
+        // never part of the hash).
         val canonical = text
             .replace("\r\n", "\n")
             .replace('\r', '\n')
             .trimEnd('\n')
             .split('\n')
-            .joinToString("\r\n") { line -> line.trimEnd(' ', '\t') } + "\r\n"
+            .joinToString("\r\n") { raw ->
+                val line = if (raw.startsWith("- ")) raw.substring(2) else raw
+                line.trimEnd(' ', '\t')
+            }
 
         val signatureArmored = signedMessage.substring(sigStart, sigEnd + "-----END PGP SIGNATURE-----".length)
 
