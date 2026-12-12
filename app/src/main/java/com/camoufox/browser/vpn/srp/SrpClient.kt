@@ -124,7 +124,8 @@ object SrpClient {
         var scramblingParam: BigInteger
         do {
             clientSecret = cryptoRandInt(random, modulusMinusOne)
-            clientEphemeralBytes = bigToLeFixed(clientSecret.modPow(BigInteger.TWO, modulus), bitLength / 8)
+            // A = g^a mod N with g = 2 (go: Exp(newNat(2), secret, modulus)).
+            clientEphemeralBytes = bigToLeFixed(BigInteger.TWO.modPow(clientSecret, modulus), bitLength / 8)
             scramblingParam = leToBig(expandHash(clientEphemeralBytes + serverEphemeral))
         } while (scramblingParam.signum() == 0 || clientSecret <= lowerBound || clientSecret >= modulusMinusOne)
         // (lower-bound retry folded into the same loop; probability negligible)
