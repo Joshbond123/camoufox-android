@@ -1,5 +1,7 @@
 # Camoufox Android
 
+[![Android build, tests and emulator matrix](https://github.com/Joshbond123/camoufox-android/actions/workflows/android-build.yml/badge.svg)](https://github.com/Joshbond123/camoufox-android/actions/workflows/android-build.yml)
+
 A **real Gecko-engine Android browser** built from the [Camoufox](https://github.com/daijro/camoufox)
 anti-fingerprinting project — not a WebView wrapper — with an optional
 **Proton VPN** integration (official WireGuard backend, kill switch, leak
