@@ -127,7 +127,7 @@ class TabManager(
                 // Keep the selected tab first so restore reopens it last-selected.
                 if (selected == null) list
                 else list.sortedBy { (url, _) ->
-                    if (tabs[selected]?.state.value?.url == url) 0 else 1
+                    if (tabs[selected]?.state?.value?.url == url) 0 else 1
                 }
             }
     }

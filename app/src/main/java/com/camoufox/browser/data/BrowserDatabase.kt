@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import androidx.core.database.getStringOrNull
 
 data class HistoryEntry(val id: Long, val url: String, val title: String?, val visitedAt: Long)
 data class BookmarkEntry(val id: Long, val url: String, val title: String?, val createdAt: Long)

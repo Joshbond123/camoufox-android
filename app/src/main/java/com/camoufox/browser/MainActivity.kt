@@ -193,7 +193,7 @@ class MainActivity : ComponentActivity(), UiHost, ContextProvider {
 
     override fun requestAndroidPermissions(
         permissions: Array<String>,
-        callback: GeckoSession.PermissionCallback,
+        callback: GeckoSession.PermissionDelegate.Callback,
     ) {
         val missing = permissions.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
@@ -211,7 +211,7 @@ class MainActivity : ComponentActivity(), UiHost, ContextProvider {
     override fun launchFilePicker(request: PendingFilePicker) {
         _filePicker.value = request
         val mimes = request.acceptTypes.filter { it.isNotBlank() }
-            .ifEmpty { arrayOf("*/*") }
+            .ifEmpty { listOf("*/*") }
         if (request.multiple) {
             filePickerLauncher.launch(mimes)
         } else {

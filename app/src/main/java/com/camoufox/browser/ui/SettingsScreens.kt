@@ -46,7 +46,7 @@ import com.camoufox.browser.fingerprint.FingerprintSettings
 private fun SettingsScaffold(
     title: String,
     viewModel: BrowserViewModel,
-    content: @Composable Column.() -> Unit,
+    content: @Composable () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -65,7 +65,7 @@ private fun SettingsScaffold(
                 .padding(padding)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState()),
-            content = content,
+            content = { content() },
         )
     }
 }

@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.camoufox.browser.BrowserViewModel
+import com.camoufox.browser.Screen
 import com.camoufox.browser.engine.BrowserEngine
 import com.camoufox.browser.fingerprint.EnginePrefs
 import com.camoufox.browser.fingerprint.FingerprintSettings

@@ -9,7 +9,7 @@ import org.mozilla.geckoview.GeckoSession
  */
 interface UiHost {
     /** Ask Android for runtime permissions on behalf of a site. */
-    fun requestAndroidPermissions(permissions: Array<String>, callback: GeckoSession.PermissionCallback)
+    fun requestAndroidPermissions(permissions: Array<String>, callback: GeckoSession.PermissionDelegate.Callback)
 
     /** Launch the SAF picker for a file input. */
     fun launchFilePicker(request: PendingFilePicker)

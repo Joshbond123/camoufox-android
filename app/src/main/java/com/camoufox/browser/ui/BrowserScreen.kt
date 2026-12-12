@@ -55,6 +55,7 @@ import org.mozilla.geckoview.GeckoView
 fun BrowserScreen(activity: MainActivity, viewModel: BrowserViewModel) {
     val address by viewModel.addressBar.collectAsState()
     val selectedId by viewModel.selectedTabId.collectAsState()
+    val bookmarked by viewModel.bookmarked.collectAsState()
     val find by viewModel.findState.collectAsState()
 
     val selectedSession: GeckoSession? = selectedId?.let { id -> viewModel.tabs.sessionFor(id) }
@@ -106,7 +107,7 @@ fun BrowserScreen(activity: MainActivity, viewModel: BrowserViewModel) {
                     Icon(
                         Icons.Default.Star,
                         contentDescription = "Bookmark",
-                        tint = if (address.bookmarked) Color(0xFFFFB300)
+                        tint = if (bookmarked) Color(0xFFFFB300)
                         else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f),
                     )
                 }

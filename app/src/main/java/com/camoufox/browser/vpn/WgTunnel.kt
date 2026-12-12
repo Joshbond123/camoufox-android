@@ -79,12 +79,12 @@ class WgTunnel(private var tunnelName: String) : Tunnel {
                 .parseAddresses(addresses)
                 .parseDnsServers(dns)
                 .parsePrivateKey(clientPrivateKeyX25519)
+                .parseMtu(MTU.toString())
                 .build()
 
             return Config.Builder()
                 .addPeer(peer)
                 .setInterface(iface)
-                .setMtu(MTU)
                 .build()
         }
     }

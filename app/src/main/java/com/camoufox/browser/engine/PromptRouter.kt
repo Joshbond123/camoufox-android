@@ -98,7 +98,7 @@ class PromptRouter(private val tabManager: TabManager) : GeckoSession.PromptDele
         }
         host.showConfirmDialog(
             prompt.title ?: "Leave site?",
-            prompt.message ?: "Changes you made may not be saved.",
+            "Changes you made may not be saved.",
         ) { leave ->
             result.complete(prompt.confirm(if (leave) AllowOrDeny.ALLOW else AllowOrDeny.DENY))
         }
@@ -180,7 +180,7 @@ class PromptRouter(private val tabManager: TabManager) : GeckoSession.PromptDele
     }
 
     private fun UiHost.asContext(): android.content.Context =
-        (this as? android.content.ContextProvider)?.appContext()
+        (this as? ContextProvider)?.appContext()
             ?: error("UiHost must provide a Context")
 }
 

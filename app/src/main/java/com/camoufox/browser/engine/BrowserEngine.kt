@@ -117,11 +117,11 @@ class BrowserEngine(
                 STEALTH_EXTENSION_ID,
             )
             .accept(
-                { ext: WebExtension ->
-                    Log.i(TAG, "Camoufox stealth extension ready: ${ext.id}")
+                { ext: WebExtension? ->
+                    Log.i(TAG, "Camoufox stealth extension ready: ${ext?.id}")
                     extensionReady = true
                 },
-                { e: Throwable ->
+                { e: Throwable? ->
                     Log.e(TAG, "Stealth extension install failed", e)
                     extensionReady = false
                 },
@@ -138,7 +138,7 @@ class BrowserEngine(
             listOf(EnginePrefs.MARKER_PREF, "media.peerconnection.ice.obfuscate_host_addresses")
         ).accept(
             { list ->
-                val marker = list?.firstOrNull { it.name == EnginePrefs.MARKER_PREF }
+                val marker = list?.firstOrNull { it.pref == EnginePrefs.MARKER_PREF }
                 Log.i(TAG, "Engine pref marker=${marker?.value} (expected ${EnginePrefs.MARKER_VALUE})")
                 prefsVerified = marker?.value?.toString() == EnginePrefs.MARKER_VALUE
             },

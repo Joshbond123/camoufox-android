@@ -59,8 +59,9 @@ fun CamoufoxAppUi(
         } else {
             // Ask through the activity's UiHost path so the callback is wired
             // into the same launcher; decision persists in PermissionRouter.
-            activity.requestAndroidPermissions(missing.toTypedArray(),
-                object : org.mozilla.geckoview.GeckoSession.PermissionCallback {
+            activity.requestAndroidPermissions(
+                missing.toTypedArray(),
+                object : org.mozilla.geckoview.GeckoSession.PermissionDelegate.Callback {
                     override fun grant() {
                         request.decide(true)
                         viewModel.tabs.clearPermission()
@@ -70,18 +71,8 @@ fun CamoufoxAppUi(
                         request.decide(false)
                         viewModel.tabs.clearPermission()
                     }
-
-                    override fun grant(p0: String?, p1: String?) {
-                        grant()
-                    }
-
-                    override fun grant(
-                        p0: org.mozilla.geckoview.GeckoSession.PermissionDelegate.MediaSource?,
-                        p1: org.mozilla.geckoview.GeckoSession.PermissionDelegate.MediaSource?,
-                    ) {
-                        grant()
-                    }
-                })
+                },
+            )
         }
     }
 

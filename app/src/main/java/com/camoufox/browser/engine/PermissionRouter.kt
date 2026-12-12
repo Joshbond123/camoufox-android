@@ -28,13 +28,14 @@ class PermissionRouter(
 
     override fun onAndroidPermissionsRequest(
         session: GeckoSession,
-        permissions: Array<out String>,
-        callback: GeckoSession.PermissionCallback,
+        permissions: Array<out String>?,
+        callback: GeckoSession.PermissionDelegate.Callback,
     ) {
         val host = uiHost
         val tab = tabManager.tabForSession(session)
         val origin = tab?.state?.value?.url?.let { originOf(it) } ?: return callback.reject()
-        val needed = permissions.filter { permission ->
+        val requested = permissions.orEmpty()
+        val needed = requested.filter { permission ->
             // Only ask for what the site actually needs; a stored denial wins.
             val stored = database.permissionFor(origin, androidPermKey(permission))
             stored != false
@@ -48,16 +49,17 @@ class PermissionRouter(
         }
 
         if (host == null) return callback.reject()
-        host.requestAndroidPermissions(needed) { result ->
-            val allGranted = needed.all { isGranted(it) }
-            if (allGranted) {
+        host.requestAndroidPermissions(needed, object : GeckoSession.PermissionDelegate.Callback {
+            override fun grant() {
                 needed.forEach { database.setPermission(origin, androidPermKey(it), true) }
                 callback.grant()
-            } else {
+            }
+
+            override fun reject() {
                 needed.forEach { if (!isGranted(it)) database.setPermission(origin, androidPermKey(it), false) }
                 callback.reject()
             }
-        }
+        })
     }
 
     override fun onContentPermissionRequest(
@@ -105,12 +107,14 @@ class PermissionRouter(
 
     override fun onMediaPermissionRequest(
         session: GeckoSession,
-        uri: String?,
-        audioSources: Array<out GeckoSession.PermissionDelegate.MediaSource>,
-        videoSources: Array<out GeckoSession.PermissionDelegate.MediaSource>,
+        uri: String,
+        audioSources: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
+        videoSources: Array<out GeckoSession.PermissionDelegate.MediaSource>?,
         callback: GeckoSession.PermissionDelegate.MediaCallback,
     ) {
-        val origin = originOf(uri ?: "")
+        val origin = originOf(uri)
+        val audioAll = audioSources.orEmpty()
+        val videoAll = videoSources.orEmpty()
         val storedAudio = database.permissionFor(origin, KEY_MEDIA_AUDIO)
         val storedVideo = database.permissionFor(origin, KEY_MEDIA_VIDEO)
         val host = uiHost
@@ -118,12 +122,12 @@ class PermissionRouter(
         fun deliver(allowAudio: Boolean, allowVideo: Boolean) {
             database.setPermission(origin, KEY_MEDIA_AUDIO, allowAudio)
             database.setPermission(origin, KEY_MEDIA_VIDEO, allowVideo)
-            val audio = if (allowAudio) audioSources.firstOrNull { it.type == GeckoSession.PermissionDelegate.MediaSource.TYPE_AUDIO } else null
-            val video = if (allowVideo) videoSources.firstOrNull { it.type == GeckoSession.PermissionDelegate.MediaSource.TYPE_VIDEO } else null
+            val audio = if (allowAudio) audioAll.firstOrNull { it.type == GeckoSession.PermissionDelegate.MediaSource.TYPE_AUDIO } else null
+            val video = if (allowVideo) videoAll.firstOrNull { it.type == GeckoSession.PermissionDelegate.MediaSource.TYPE_VIDEO } else null
             when {
                 audio != null && video != null -> callback.grant(audio, video)
-                audio != null -> callback.grant(audio)
-                video != null -> callback.grant(video)
+                audio != null -> callback.grant(audio, null)
+                video != null -> callback.grant(null, video)
                 else -> callback.reject()
             }
         }
@@ -135,8 +139,8 @@ class PermissionRouter(
 
         if (host == null) return callback.reject()
 
-        val wantsAudio = audioSources.isNotEmpty()
-        val wantsVideo = videoSources.isNotEmpty()
+        val wantsAudio = audioAll.isNotEmpty()
+        val wantsVideo = videoAll.isNotEmpty()
         val message = buildList {
             if (wantsAudio) add("use its microphone")
             if (wantsVideo) add("use its camera")
@@ -155,12 +159,29 @@ class PermissionRouter(
                 if (runtimeNeeded.isEmpty()) {
                     deliver(wantsAudio, wantsVideo)
                 } else {
-                    uiHost?.requestAndroidPermissions(runtimeNeeded.toTypedArray()) {
-                        deliver(
-                            wantsAudio && isGranted(Manifest.permission.RECORD_AUDIO),
-                            wantsVideo && isGranted(Manifest.permission.CAMERA),
+                    val permissionHost = uiHost
+                    if (permissionHost == null) {
+                        callback.reject()
+                    } else {
+                        permissionHost.requestAndroidPermissions(
+                            runtimeNeeded.toTypedArray(),
+                            object : GeckoSession.PermissionDelegate.Callback {
+                                override fun grant() {
+                                    deliver(
+                                        wantsAudio && isGranted(Manifest.permission.RECORD_AUDIO),
+                                        wantsVideo && isGranted(Manifest.permission.CAMERA),
+                                    )
+                                }
+
+                                override fun reject() {
+                                    deliver(
+                                        wantsAudio && isGranted(Manifest.permission.RECORD_AUDIO),
+                                        wantsVideo && isGranted(Manifest.permission.CAMERA),
+                                    )
+                                }
+                            },
                         )
-                    } ?: callback.reject()
+                    }
                 }
             } else {
                 deliver(false, false)

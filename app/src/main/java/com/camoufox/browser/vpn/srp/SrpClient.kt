@@ -8,7 +8,7 @@ import org.bouncycastle.openpgp.PGPPublicKeyRing
 import org.bouncycastle.openpgp.PGPPublicKeyRingCollection
 import org.bouncycastle.openpgp.PGPSignature
 import org.bouncycastle.openpgp.PGPSignatureList
-import org.bouncycastle.openpgp.jcajce.JcaPGPContentVerifierBuilderProvider
+import org.bouncycastle.openpgp.operator.jcajce.JcaPGPContentVerifierBuilderProvider
 import org.bouncycastle.openpgp.operator.jcajce.JcaKeyFingerprintCalculator
 import org.mindrot.jbcrypt.BCrypt
 import java.io.ByteArrayInputStream
@@ -251,7 +251,8 @@ object SrpClient {
             sha.reset()
             sha.update(data)
             sha.update(i.toByte())
-            sha.digest(out, i * 64)
+            val block = sha.digest()
+            block.copyInto(out, i * 64)
         }
         return out
     }
@@ -351,7 +352,7 @@ WO4BAMcm1u02t4VKw++ttECPt+HUgPUq5pqQWe5Q2cW4TMsE
         }
         for (ring in rings) {
             for (key in ring) {
-                if (key.keyID == signature.keyID && key.isSigningKey) return key
+                if (key.keyID == signature.keyID) return key
             }
         }
         throw PGPException("modulus signing key not found")

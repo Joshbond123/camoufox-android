@@ -150,7 +150,7 @@ class ProtonApi(private val store: CredentialStore) {
     }
 
     suspend fun logout(): Unit = withContext(Dispatchers.IO) {
-        runCatching { requestBuilder("auth/v4", authenticated = true).delete().let { execute(it) } }
+        runCatching { execute(requestBuilder("auth/v4", authenticated = true).delete().build()) }
         store.clearSession()
         Unit
     }

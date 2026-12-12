@@ -120,8 +120,8 @@ class BrowserTab(
                 _state.update {
                     it.copy(
                         finderActive = true,
-                        finderCurrent = result.current,
-                        finderTotal = result.total,
+                        finderCurrent = result?.current ?: 0,
+                        finderTotal = result?.total ?: 0,
                     )
                 }
             }, { /* find errors are non-fatal */ })
@@ -132,7 +132,7 @@ class BrowserTab(
         if (!current.finderActive || finderQuery.isEmpty()) return
         val flags = if (backwards) GeckoSession.FINDER_FIND_BACKWARDS else GeckoSession.FINDER_FIND_FORWARD
         session.finder.find(finderQuery, flags).accept({ result ->
-            _state.update { it.copy(finderCurrent = result.current, finderTotal = result.total) }
+            _state.update { it.copy(finderCurrent = result?.current ?: 0, finderTotal = result?.total ?: 0) }
         }, { })
     }
 
@@ -161,13 +161,13 @@ class BrowserTab(
         override fun onKill(session: GeckoSession) = reload()
 
         // Unused overrides.
-        override fun onPreviewImage(session: GeckoSession, url: String?) {}
+        override fun onPreviewImage(session: GeckoSession, url: String) {}
         override fun onFocusRequest(session: GeckoSession) {}
         override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {}
-        override fun onMetaViewportFitChange(session: GeckoSession, value: String?) {}
-        override fun onContextMenu(session: GeckoSession, x: Int, y: Int, element: GeckoSession.ContentDelegate.ContextElement?) {}
-        override fun onPointerIconChange(session: GeckoSession, icon: android.view.PointerIcon?) {}
-        override fun onWebAppManifest(session: GeckoSession, manifest: org.json.JSONObject?) {}
+        override fun onMetaViewportFitChange(session: GeckoSession, value: String) {}
+        override fun onContextMenu(session: GeckoSession, x: Int, y: Int, element: GeckoSession.ContentDelegate.ContextElement) {}
+        override fun onPointerIconChange(session: GeckoSession, icon: android.view.PointerIcon) {}
+        override fun onWebAppManifest(session: GeckoSession, manifest: org.json.JSONObject) {}
         override fun onSlowScript(session: GeckoSession, url: String): GeckoResult<org.mozilla.geckoview.SlowScriptResponse> =
             GeckoResult.fromValue(org.mozilla.geckoview.SlowScriptResponse.CONTINUE)
         override fun onShowDynamicToolbar(session: GeckoSession) {}
@@ -178,8 +178,8 @@ class BrowserTab(
     }
 
     private val progressDelegate = object : GeckoSession.ProgressDelegate {
-        override fun onPageStart(session: GeckoSession, url: String?) {
-            _state.update { it.copy(isLoading = true, progress = 0, url = url ?: it.url) }
+        override fun onPageStart(session: GeckoSession, url: String) {
+            _state.update { it.copy(isLoading = true, progress = 0, url = url) }
         }
 
         override fun onPageStop(session: GeckoSession, success: Boolean) {
@@ -190,11 +190,11 @@ class BrowserTab(
             _state.update { it.copy(progress = progress.coerceIn(0, 100)) }
         }
 
-        override fun onSecurityChange(session: GeckoSession, info: GeckoSession.ProgressDelegate.SecurityInformation?) {
-            _state.update { it.copy(isSecure = info?.isSecure == true) }
+        override fun onSecurityChange(session: GeckoSession, info: GeckoSession.ProgressDelegate.SecurityInformation) {
+            _state.update { it.copy(isSecure = info.isSecure) }
         }
 
-        override fun onSessionStateChange(session: GeckoSession, state: GeckoSession.SessionState?) {
+        override fun onSessionStateChange(session: GeckoSession, state: GeckoSession.SessionState) {
             listener.onSessionStateChange(this@BrowserTab, state)
         }
     }
@@ -203,8 +203,8 @@ class BrowserTab(
         override fun onLocationChange(
             session: GeckoSession,
             url: String?,
-            permissions: MutableList<GeckoSession.PermissionDelegate.ContentPermission>?,
-            isSameDocument: Boolean?,
+            permissions: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
+            isSameDocument: Boolean,
         ) {
             url ?: return
             _state.update { it.copy(url = url) }
@@ -235,15 +235,14 @@ class BrowserTab(
             request: GeckoSession.NavigationDelegate.LoadRequest,
         ): GeckoResult<AllowOrDeny> = GeckoResult.fromValue(AllowOrDeny.ALLOW)
 
-        override fun onNewSession(session: GeckoSession, url: String?): GeckoResult<GeckoSession> {
-            url ?: return GeckoResult.fromException(IllegalArgumentException("null url"))
+        override fun onNewSession(session: GeckoSession, url: String): GeckoResult<GeckoSession> {
             return listener.onNewSession(this@BrowserTab, url)
         }
 
         override fun onLoadError(
             session: GeckoSession,
             url: String?,
-            error: org.mozilla.geckoview.WebRequestError?,
+            error: org.mozilla.geckoview.WebRequestError,
         ): GeckoResult<String> {
             // about:neterror pages are generated by Gecko; nothing to rewrite.
             return GeckoResult.fromValue(url)
@@ -253,11 +252,11 @@ class BrowserTab(
     private val historyDelegate = object : GeckoSession.HistoryDelegate {
         override fun onVisited(
             session: GeckoSession,
-            url: String?,
+            url: String,
             title: String?,
             flags: Int,
         ): GeckoResult<Boolean> {
-            if (url != null && !isPrivate && url.startsWith("http")) {
+            if (!isPrivate && url.startsWith("http")) {
                 listener.onHistoryVisited(this@BrowserTab, url, title)
             }
             return GeckoResult.fromValue(true)
@@ -269,12 +268,12 @@ class BrowserTab(
 
         override fun hasVisitedHostSince(
             session: GeckoSession,
-            host: String?,
+            host: String,
             start: Long,
             end: Long,
         ): GeckoResult<Boolean> = GeckoResult.fromValue(false)
 
-        override fun onHistoryStateChange(session: GeckoSession, history: GeckoSession.HistoryDelegate.HistoryList?) {}
+        override fun onHistoryStateChange(session: GeckoSession, history: GeckoSession.HistoryDelegate.HistoryList) {}
     }
 
     /** Tracks the find query so next/previous keep the same term. */
