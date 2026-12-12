@@ -133,6 +133,8 @@ class BrowserViewModel(private val app: CamoufoxApp) : ViewModel() {
     // Navigation
     // ------------------------------------------------------------------
 
+    fun tabCount(): Int = tabStates.value.size
+
     fun navigate(screen: Screen) {
         _screen.value = screen
     }

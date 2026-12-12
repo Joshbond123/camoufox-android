@@ -35,8 +35,9 @@ class LauncherSmokeTest {
 
         // The engine initializes synchronously before the first frame: the
         // Gecko runtime must exist and a tab must have been created.
-        val engine = com.camoufox.browser.engine.BrowserEngine
-        assertNotNull("GeckoRuntime must be initialized", engine.runtime)
+        val app = com.camoufox.browser.CamoufoxApp.instance
+        assertNotNull("Application must be created", app)
+        assertNotNull("GeckoRuntime must be initialized", app.engine.runtime)
 
         val activity = activityRule.activity
         assertNotNull("MainActivity must be alive", activity)
@@ -51,9 +52,9 @@ class LauncherSmokeTest {
     fun enginePrefsMarker_isVerifiedAtStartup() {
         // Camoufox's engine config must be read back by GeckoView (marker
         // pref) — this is the "verified configuration" gate of the dashboard.
-        val engine = com.camoufox.browser.engine.BrowserEngine
+        val app = com.camoufox.browser.CamoufoxApp.instance
         // The test process initializes its own runtime through the activity;
         // marker is set after initialize() runs with the bundled config.
-        assertNotNull(engine.runtime)
+        assertNotNull(app.engine.runtime)
     }
 }
