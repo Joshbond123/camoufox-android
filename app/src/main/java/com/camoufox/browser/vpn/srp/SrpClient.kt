@@ -267,6 +267,7 @@ object SrpClient {
      */
     private const val MODULUS_PUBKEY = """
 -----BEGIN PGP PUBLIC KEY BLOCK-----
+
 xjMEXAHLgxYJKwYBBAHaRw8BAQdAFurWXXwjTemqjD7CXjXVyKf0of7n9Ctm
 L8v9enkzggHNEnByb3RvbkBzcnAubW9kdWx1c8J3BBAWCgApBQJcAcuDBgsJ
 BwgDAgkQNQWFxOlRjyYEFQgKAgMWAgECGQECGwMCHgEAAPGRAP9sauJsW12U
