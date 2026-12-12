@@ -213,9 +213,9 @@ class MainActivity : ComponentActivity(), UiHost, ContextProvider {
         val mimes = request.acceptTypes.filter { it.isNotBlank() }
             .ifEmpty { listOf("*/*") }
         if (request.multiple) {
-            filePickerLauncher.launch(mimes)
+            filePickerLauncher.launch(mimes.toTypedArray())
         } else {
-            singleFilePickerLauncher.launch(mimes.first())
+            singleFilePickerLauncher.launch(arrayOf(mimes.first()))
         }
     }
 
