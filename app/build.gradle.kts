@@ -119,3 +119,27 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.7.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
+
+
+// GeckoView 159's POM pins androidx.core 1.19.1 / lifecycle 2.11.0, whose
+// AAR metadata demands AGP 9.1+. This project builds with AGP 8.13.2, so we
+// force the newest AGP8-compatible versions across all configurations. The
+// deltas are not used by our code or by GeckoView's supported API range.
+configurations.all {
+    resolutionStrategy {
+        force(
+            "androidx.core:core:1.18.0",
+            "androidx.core:core-ktx:1.18.0",
+            "androidx.lifecycle:lifecycle-common:2.10.0",
+            "androidx.lifecycle:lifecycle-process:2.10.0",
+            "androidx.lifecycle:lifecycle-runtime:2.10.0",
+            "androidx.lifecycle:lifecycle-service:2.10.0",
+            "androidx.lifecycle:lifecycle-viewmodel:2.10.0",
+            "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.10.0",
+            "androidx.lifecycle:lifecycle-livedata:2.10.0",
+            "androidx.lifecycle:lifecycle-livedata-core:2.10.0",
+            "androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0",
+            "androidx.lifecycle:lifecycle-runtime-compose:2.10.0",
+        )
+    }
+}
