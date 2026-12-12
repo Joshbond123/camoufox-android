@@ -55,6 +55,14 @@ android {
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+            // Duplicate license/notice files shipped by the BouncyCastle jars
+            // (bcprov/bcpg/bcutil) and other deps; licenses live in the repo LICENSE.
+            excludes += setOf(
+                "META-INF/LICENSE.md",
+                "META-INF/LICENSE.txt",
+                "META-INF/NOTICE.md",
+                "META-INF/NOTICE.txt",
+            )
         }
     }
 
