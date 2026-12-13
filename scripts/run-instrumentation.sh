@@ -7,10 +7,14 @@
 # broken class cannot hide results from the others.
 #
 # Live forensics: every app process is SIGKILLed ~7.5s after start with no
-# trace in logcat (no lmkd, no am_kill for main, no kernel OOM). A background
-# watcher therefore attaches strace (adb root) to the main pid the moment it
-# appears and traces only kill/tgkill/tkill/pidfd_send_signal/exit_group —
-# enough to distinguish a self-kill from an external killer.
+# trace in logcat (no lmkd, no am_kill for main, no kernel OOM). strace of
+# the main process (run31) proved the SIGKILL is EXTERNAL — no kill/tgkill
+# syscall from inside the process tree. The watcher therefore attaches
+# strace (adb root, filter=kill/tgkill/tkill/exit_group) to EVERY suspect:
+#   - the app's main pid (and every :service child as it appears),
+#   - system_server,
+#   - lmkd.
+# Whoever called kill(<victim>, SIGKILL) shows up in one of these files.
 #
 # NOTE: invoked as a single command by android-emulator-runner (it executes
 # `script:` line-by-line, so the whole flow must live in this file).
@@ -22,6 +26,8 @@ adb root >/dev/null 2>&1 || true
 adb wait-for-device >/dev/null 2>&1 || true
 
 mkdir -p crash-logs
+
+TRACE_FILTER="kill,tgkill,tkill,exit_group"
 
 rc=0
 for cls in \
@@ -36,51 +42,74 @@ do
   adb logcat -c || true
   adb shell dmesg -c >/dev/null 2>&1 || true
 
-  # Watcher: attach strace to the app's main process as soon as it exists.
-  # (The main process is the lowest-pid process whose NAME equals the package
-  # exactly; :service children have a colon suffix and are excluded.)
+  # Watcher: attach strace to main + system_server + lmkd + every camoufox
+  # process as soon as it exists; detach + pull when main disappears.
   WATCH_LOG="crash-logs/watch-$short.txt"
   (
     attached=""
-    STRACE_JOB=""
-    # Log whether strace even exists — last run produced no strace file and
-    # the failure was silent (stderr went to /dev/null).
+    declare -a JOBS=()
+    attach_one() {
+      # $1 = pid, $2 = label
+      local p="$1" label="$2"
+      adb shell "strace -f -tt -e trace=$TRACE_FILTER -o /data/local/tmp/strace-$short-$label.log -p $p" \
+        >> "crash-logs/strace-$short-$label.err" 2>&1 &
+      JOBS+=($!)
+      echo "$(date +%s.%N) attached pid=$p label=$label" >> "$WATCH_LOG"
+    }
     if adb shell "command -v strace" >/dev/null 2>&1; then
       echo "$(date +%s.%N) strace present" >> "$WATCH_LOG"
     else
       echo "$(date +%s.%N) strace MISSING" >> "$WATCH_LOG"
     fi
     for _ in $(seq 1 1200); do   # up to ~300s (first gradle run builds APKs)
-      # pidof matches /proc cmdline exactly: the main process is
-      # "com.camoufox.browser", :service children have a colon suffix and
-      # are not matched; -s returns the first (lowest-pid = main) hit.
+      # Main = lowest-pid process whose cmdline equals the package exactly.
       pid=$(adb shell pidof -s com.camoufox.browser 2>/dev/null | tr -d '\r' | awk '{print $1}')
       if [ -n "$pid" ] && [ -z "$attached" ]; then
-        echo "$(date +%s.%N) attached pid=$pid" >> "$WATCH_LOG"
-        adb shell "strace -f -tt -e trace=kill,tgkill,tkill,exit_group -o /data/local/tmp/strace-$short.log -p $pid" \
-          >> "crash-logs/strace-$short.err" 2>&1 &
-        STRACE_JOB=$!
         attached=$pid
+        attach_one "$pid" "main"
+        # System suspects — exist already; strace them for the same window.
+        ss=$(adb shell pidof -s system_server 2>/dev/null | tr -d '\r' | awk '{print $1}')
+        [ -n "$ss" ] && attach_one "$ss" "system_server"
+        lm=$(adb shell pidof -s lmkd 2>/dev/null | tr -d '\r' | awk '{print $1}')
+        [ -n "$lm" ] && attach_one "$lm" "lmkd"
+        echo "$(date +%s.%N) camoufox pids: $(adb shell pidof com.camoufox.browser 2>/dev/null | tr -d '\r')" >> "$WATCH_LOG"
       fi
-      if [ -n "$attached" ] && [ -z "$pid" ]; then
-        echo "$(date +%s.%N) gone pid=$attached" >> "$WATCH_LOG"
-        break
+      if [ -n "$attached" ]; then
+        # Attach to any NEW camoufox :service children (crashhelper, tabs…)
+        # as they appear — each gets its own strace file. pidof only matches
+        # the exact main cmdline, so scan /proc/*/cmdline directly.
+        for cp in $(adb shell 'for d in /proc/[0-9]*; do
+                      if tr "\0" " " < "$d/cmdline" 2>/dev/null | grep -q "^com.camoufox.browser"; then
+                        echo "${d#/proc/}"
+                      fi
+                    done' 2>/dev/null | tr -d '\r'); do
+          if [ "$cp" != "$attached" ] && ! grep -q "label=proc$cp$" "$WATCH_LOG" 2>/dev/null; then
+            attach_one "$cp" "proc$cp"
+          fi
+        done
+        if [ -z "$pid" ]; then
+          echo "$(date +%s.%N) gone pid=$attached" >> "$WATCH_LOG"
+          break
+        fi
       fi
       sleep 0.25
     done
-    [ -n "$STRACE_JOB" ] && kill "$STRACE_JOB" >/dev/null 2>&1 || true
-    if adb pull "/data/local/tmp/strace-$short.log" "crash-logs/strace-$short.log" >> "$WATCH_LOG" 2>&1; then
-      echo "$(date +%s.%N) strace pulled" >> "$WATCH_LOG"
-    else
-      echo "$(date +%s.%N) strace pull FAILED" >> "$WATCH_LOG"
-    fi
+    for j in "${JOBS[@]}"; do kill "$j" >/dev/null 2>&1 || true; done
+    # Pull every strace output that made it to the device.
+    adb shell "ls /data/local/tmp/strace-$short-*.log" 2>/dev/null | tr -d '\r' | while read -r remote; do
+      [ -n "$remote" ] || continue
+      base=$(basename "$remote")
+      adb pull "$remote" "crash-logs/$base" >> "$WATCH_LOG" 2>&1 \
+        && echo "$(date +%s.%N) pulled $base" >> "$WATCH_LOG" \
+        || echo "$(date +%s.%N) pull FAILED $base" >> "$WATCH_LOG"
+    done
   ) &
   WATCH_PID=$!
 
   if ! ./gradlew --no-daemon connectedDebugAndroidTest \
       -Pandroid.testInstrumentationRunnerArguments.class="$cls"; then
     # Give the watcher a moment to observe the death + pull strace output.
-    sleep 3
+    sleep 5
     kill "$WATCH_PID" >/dev/null 2>&1 || true
     wait "$WATCH_PID" 2>/dev/null || true
     # -b all: default buffers hide the events buffer, which is where
@@ -99,10 +128,9 @@ do
     rc=1
   else
     # Success: still stop the watcher cleanly.
-    sleep 3
+    sleep 5
     kill "$WATCH_PID" >/dev/null 2>&1 || true
     wait "$WATCH_PID" 2>/dev/null || true
-    adb pull "/data/local/tmp/strace-$short.log" "crash-logs/strace-$short.log" >/dev/null 2>&1 || true
   fi
 done
 exit $rc
