@@ -85,13 +85,13 @@ do
                       fi
                     done' 2>/dev/null | tr -d '\r'); do
           if [ "$cp" != "$attached" ] && ! grep -q "label=proc$cp$" "$WATCH_LOG" 2>/dev/null; then
-            attach_one "$cp" "proc$cp"
-            # The FIRST child (crashhelper, lowest pid) is the one that
-            # calls kill(main, SIGKILL) at ~7.5s — dump its Java+native
-            # backtraces every second so the exact method is visible.
+            # The FIRST child (crashhelper, lowest pid) is the one that calls
+            # kill(main, SIGKILL) at ~7.5s — debuggerd needs exclusive ptrace,
+            # so do NOT strace it; dump its Java+native backtraces every
+            # second instead (run32 proved the kill; run33 names the method).
             if [ -z "$first_child" ]; then
               first_child=$cp
-              echo "$(date +%s.%N) backtrace loop on pid=$cp" >> "$WATCH_LOG"
+              echo "$(date +%s.%N) first child pid=$cp (debuggerd, no strace)" >> "$WATCH_LOG"
               (
                 n=0
                 while [ -n "$first_child" ]; do
@@ -99,13 +99,14 @@ do
                   adb shell "debuggerd -b $first_child" \
                     > "crash-logs/bt-$short-first-$n.txt" 2>&1 || true
                   sleep 1
-                  # stop when main is gone (loop breaks from outside too)
                   m=$(adb shell pidof -s com.camoufox.browser 2>/dev/null | tr -d '\r' | awk '{print $1}')
                   [ -z "$m" ] && break
                 done
                 echo "$(date +%s.%N) backtrace loop done ($n dumps)" >> "$WATCH_LOG"
               ) &
               BT_PID=$!
+            else
+              attach_one "$cp" "proc$cp"
             fi
           fi
         done
