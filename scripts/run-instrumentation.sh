@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Runs each instrumentation test class in its OWN connectedDebugAndroidTest
+# invocation so a crashing class cannot kill the remaining ones, and captures
+# adb logcat (while the emulator is still alive) when a class fails.
+#
+# NOTE: invoked as a single command by android-emulator-runner (it executes
+# `script:` line-by-line, so the whole flow must live in this file).
+set -u
+
+rc=0
+for cls in \
+  com.camoufox.browser.LauncherSmokeTest \
+  com.camoufox.browser.privacy.TorTunnelTest \
+  com.camoufox.browser.privacy.WarpTunnelTest \
+  com.camoufox.browser.privacy.CombinedTunnelTest
+do
+  echo "=== connectedDebugAndroidTest: $cls ==="
+  if ! ./gradlew --no-daemon connectedDebugAndroidTest \
+      -Pandroid.testInstrumentationRunnerArguments.class="$cls"; then
+    short="${cls##*.}"
+    adb logcat -d -v threadtime > "logcat-$short.txt" 2>&1 || true
+    echo "::error::instrumentation failed for $cls (logcat-$short.txt captured)"
+    rc=1
+    break
+  fi
+done
+exit $rc

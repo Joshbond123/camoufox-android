@@ -201,29 +201,10 @@ jobs:
           profile: pixel_6
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          # Run one class per invocation: a native/uncaught crash in one
-          # tunnel test must not kill the others, and on failure we grab
-          # logcat while the emulator is still alive.
-          script: |
-            set -u
-            rc=0
-            for cls in \
-              com.camoufox.browser.LauncherSmokeTest \
-              com.camoufox.browser.privacy.TorTunnelTest \
-              com.camoufox.browser.privacy.WarpTunnelTest \
-              com.camoufox.browser.privacy.CombinedTunnelTest
-            do
-              echo "=== connectedDebugAndroidTest: $cls ==="
-              if ! ./gradlew --no-daemon connectedDebugAndroidTest \
-                  -Pandroid.testInstrumentationRunnerArguments.class="$cls"; then
-                short="${cls##*.}"
-                adb logcat -d -v threadtime > "logcat-$short.txt" 2>&1 || true
-                echo "::error::instrumentation failed for $cls (logcat-$short.txt captured)"
-                rc=1
-                break
-              fi
-            done
-            exit $rc
+          # One class per invocation + logcat capture — must be a script file:
+          # android-exec-runner executes `script:` line-by-line, so multi-line
+          # shell constructs break when inlined here.
+          script: bash scripts/run-instrumentation.sh
 
       - name: Upload instrumentation report
         if: always()
