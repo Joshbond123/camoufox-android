@@ -70,15 +70,24 @@ jobs:
       - name: Assemble debug APK (emulator install target)
         run: ./gradlew --no-daemon assembleDebug
 
-      - name: Enforce <100MB per APK
+      - name: Enforce <100MB per published APK
         run: |
           set -euo pipefail
+          # The x86_64 release APK is an emulator-only artifact that is
+          # never published (release-artifacts ships arm64 + armv7); drop
+          # it before the gate. Debug APKs are CI install targets for the
+          # emulator matrix — sizes are reported but not gated.
+          rm -f app/build/outputs/apk/release/app-x86_64-release.apk
           limit=$((100 * 1024 * 1024))
           fail=0
-          found=0
-          for apk in app/build/outputs/apk/release/*.apk app/build/outputs/apk/debug/*.apk; do
-            [ -e "$apk" ] || continue
-            found=1
+          echo "== Release APKs (published deliverables — must be <100MB) =="
+          for apk in app/build/outputs/apk/release/app-arm64-v8a-release.apk \
+                     app/build/outputs/apk/release/app-armeabi-v7a-release.apk; do
+            if [ ! -e "$apk" ]; then
+              echo "::error::missing $apk"
+              fail=1
+              continue
+            fi
             size=$(stat -c%s "$apk")
             mb=$(awk "BEGIN{printf \"%.1f\", $size/1048576}")
             printf '%10d bytes (%s MB)  %s\n' "$size" "$mb" "$apk"
@@ -87,8 +96,14 @@ jobs:
               fail=1
             fi
           done
-          [ "$found" -eq 1 ] || { echo "::error::no APKs found to check"; exit 1; }
-          [ "$fail" -eq 0 ] && echo "All APKs are under 100MB"
+          echo "== Debug APKs (emulator install targets — informational) =="
+          for apk in app/build/outputs/apk/debug/*.apk; do
+            [ -e "$apk" ] || continue
+            size=$(stat -c%s "$apk")
+            mb=$(awk "BEGIN{printf \"%.1f\", $size/1048576}")
+            printf '%10d bytes (%s MB)  %s\n' "$size" "$mb" "$apk"
+          done
+          [ "$fail" -eq 0 ] && echo "All published APKs are under 100MB"
           exit "$fail"
 
       - name: Upload unit test report
