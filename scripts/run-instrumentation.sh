@@ -43,6 +43,13 @@ do
   (
     attached=""
     STRACE_JOB=""
+    # Log whether strace even exists — last run produced no strace file and
+    # the failure was silent (stderr went to /dev/null).
+    if adb shell "command -v strace" >/dev/null 2>&1; then
+      echo "$(date +%s.%N) strace present" >> "$WATCH_LOG"
+    else
+      echo "$(date +%s.%N) strace MISSING" >> "$WATCH_LOG"
+    fi
     for _ in $(seq 1 1200); do   # up to ~300s (first gradle run builds APKs)
       # pidof matches /proc cmdline exactly: the main process is
       # "com.camoufox.browser", :service children have a colon suffix and
@@ -50,7 +57,8 @@ do
       pid=$(adb shell pidof -s com.camoufox.browser 2>/dev/null | tr -d '\r' | awk '{print $1}')
       if [ -n "$pid" ] && [ -z "$attached" ]; then
         echo "$(date +%s.%N) attached pid=$pid" >> "$WATCH_LOG"
-        adb shell "strace -f -tt -e trace=kill,tgkill,tkill,pidfd_send_signal,exit_group -o /data/local/tmp/strace-$short.log -p $pid" >/dev/null 2>&1 &
+        adb shell "strace -f -tt -e trace=kill,tgkill,tkill,pidfd_send_signal,exit_group -o /data/local/tmp/strace-$short.log -p $pid" \
+          >> "crash-logs/strace-$short.err" 2>&1 &
         STRACE_JOB=$!
         attached=$pid
       fi
@@ -61,7 +69,11 @@ do
       sleep 0.25
     done
     [ -n "$STRACE_JOB" ] && kill "$STRACE_JOB" >/dev/null 2>&1 || true
-    adb pull "/data/local/tmp/strace-$short.log" "crash-logs/strace-$short.log" >/dev/null 2>&1 || true
+    if adb pull "/data/local/tmp/strace-$short.log" "crash-logs/strace-$short.log" >> "$WATCH_LOG" 2>&1; then
+      echo "$(date +%s.%N) strace pulled" >> "$WATCH_LOG"
+    else
+      echo "$(date +%s.%N) strace pull FAILED" >> "$WATCH_LOG"
+    fi
   ) &
   WATCH_PID=$!
 
