@@ -47,6 +47,7 @@ do
   WATCH_LOG="crash-logs/watch-$short.txt"
   (
     attached=""
+    first_child=""
     declare -a JOBS=()
     attach_one() {
       # $1 = pid, $2 = label
@@ -85,6 +86,27 @@ do
                     done' 2>/dev/null | tr -d '\r'); do
           if [ "$cp" != "$attached" ] && ! grep -q "label=proc$cp$" "$WATCH_LOG" 2>/dev/null; then
             attach_one "$cp" "proc$cp"
+            # The FIRST child (crashhelper, lowest pid) is the one that
+            # calls kill(main, SIGKILL) at ~7.5s — dump its Java+native
+            # backtraces every second so the exact method is visible.
+            if [ -z "$first_child" ]; then
+              first_child=$cp
+              echo "$(date +%s.%N) backtrace loop on pid=$cp" >> "$WATCH_LOG"
+              (
+                n=0
+                while [ -n "$first_child" ]; do
+                  n=$((n+1))
+                  adb shell "debuggerd -b $first_child" \
+                    > "crash-logs/bt-$short-first-$n.txt" 2>&1 || true
+                  sleep 1
+                  # stop when main is gone (loop breaks from outside too)
+                  m=$(adb shell pidof -s com.camoufox.browser 2>/dev/null | tr -d '\r' | awk '{print $1}')
+                  [ -z "$m" ] && break
+                done
+                echo "$(date +%s.%N) backtrace loop done ($n dumps)" >> "$WATCH_LOG"
+              ) &
+              BT_PID=$!
+            fi
           fi
         done
         if [ -z "$pid" ]; then
@@ -95,6 +117,7 @@ do
       sleep 0.25
     done
     for j in "${JOBS[@]}"; do kill "$j" >/dev/null 2>&1 || true; done
+    [ -n "${BT_PID:-}" ] && kill "$BT_PID" >/dev/null 2>&1 || true
     # Pull every strace output that made it to the device.
     adb shell "ls /data/local/tmp/strace-$short-*.log" 2>/dev/null | tr -d '\r' | while read -r remote; do
       [ -n "$remote" ] || continue
