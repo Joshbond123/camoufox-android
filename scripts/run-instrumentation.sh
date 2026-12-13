@@ -1,56 +1,55 @@
 #!/usr/bin/env bash
-# Run androidTest classes one-by-one so a crash in one class does not abort the
-# whole emulator run (adb shell am instrument stops at the first crashing class).
-# We aggregate the result and fail at the end if ANY class failed.
+# Runs each instrumentation test class in its OWN connectedDebugAndroidTest
+# invocation so a crashing class cannot kill the remaining ones, and captures
+# diagnostics when a class fails.
+#
+# Every class is attempted even after a failure (rc aggregates), so one
+# broken class cannot hide results from the others.
+#
+# Live forensics: every app process is SIGKILLed ~7.5s after start with no
+# trace in logcat (no lmkd, no am_kill for main, no kernel OOM). A background
+# watcher therefore attaches strace (adb root) to the main pid the moment it
+# appears and traces only kill/tgkill/tkill/pidfd_send_signal/exit_group —
+# enough to distinguish a self-kill from an external killer.
+#
+# NOTE: invoked as a single command by android-emulator-runner (it executes
+# `script:` line-by-line, so the whole flow must live in this file).
 set -u
 
-APK=${APK:-app/build/outputs/apk/debug/app-debug.apk}
-TEST_APK=${TEST_APK:-app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk}
-PKG=com.camoufox.browser
-
-adb install -r "$APK" >/dev/null
-adb install -r "$TEST_APK" >/dev/null
-
-adb shell settings put global window_animation_scale 0 || true
-adb shell settings put global transition_animation_scale 0 || true
-adb shell settings put global animator_duration_scale 0 || true
-adb shell input keyevent 82 >/dev/null || true
-
-# Best effort: root adbd so we can dmesg + strace after a death (google_apis
-# images support adb root; ignore failure on user images).
+# Best effort: root adbd so strace + dmesg work (google_apis/default images
+# allow adb root; ignore failure on user images).
 adb root >/dev/null 2>&1 || true
 adb wait-for-device >/dev/null 2>&1 || true
 
-CLASSES=(
-  com.camoufox.browser.LauncherSmokeTest
-  com.camoufox.browser.privacy.TorTunnelTest
-  com.camoufox.browser.privacy.WarpTunnelTest
+mkdir -p crash-logs
+
+rc=0
+for cls in \
+  com.camoufox.browser.LauncherSmokeTest \
+  com.camoufox.browser.privacy.TorTunnelTest \
+  com.camoufox.browser.privacy.WarpTunnelTest \
   com.camoufox.browser.privacy.CombinedTunnelTest
-)
-
-FAILED=0
-
-for cls in "${CLASSES[@]}"; do
-  short=${cls##*.}
-  echo "=== Running $cls ==="
-  # Clear buffers so each class's failure dump only contains its own window.
+do
+  short="${cls##*.}"
+  echo "=== connectedDebugAndroidTest: $cls ==="
+  # Per-class clean buffers so the failure dump only contains this window.
   adb logcat -c || true
   adb shell dmesg -c >/dev/null 2>&1 || true
 
-  # Live process watcher: catch the app's main pid the moment it appears and
-  # strace it (root) to capture kill/tgkill/exit_group syscalls — the silent
-  # ~7.5s SIGKILL leaves no trace in logcat, so this is the only way to see
-  # whether the signal comes from inside the process or from outside.
-  WATCH_LOG=crash-logs/watch-$short.txt
-  mkdir -p crash-logs
+  # Watcher: attach strace to the app's main process as soon as it exists.
+  # (The main process is the lowest-pid process whose NAME equals the package
+  # exactly; :service children have a colon suffix and are excluded.)
+  WATCH_LOG="crash-logs/watch-$short.txt"
   (
     attached=""
     STRACE_JOB=""
-    for _ in $(seq 1 600); do   # ~60s at 100ms + strace window
-      pid=$(adb shell pidof -s "$PKG" 2>/dev/null | tr -d '\r' | awk '{print $1}')
+    for _ in $(seq 1 1200); do   # up to ~300s (first gradle run builds APKs)
+      # pidof matches /proc cmdline exactly: the main process is
+      # "com.camoufox.browser", :service children have a colon suffix and
+      # are not matched; -s returns the first (lowest-pid = main) hit.
+      pid=$(adb shell pidof -s com.camoufox.browser 2>/dev/null | tr -d '\r' | awk '{print $1}')
       if [ -n "$pid" ] && [ -z "$attached" ]; then
         echo "$(date +%s.%N) attached pid=$pid" >> "$WATCH_LOG"
-        # Trace only signal-sending + exit syscalls (cheap, bpf-filtered).
         adb shell "strace -f -tt -e trace=kill,tgkill,tkill,pidfd_send_signal,exit_group -o /data/local/tmp/strace-$short.log -p $pid" >/dev/null 2>&1 &
         STRACE_JOB=$!
         attached=$pid
@@ -59,39 +58,39 @@ for cls in "${CLASSES[@]}"; do
         echo "$(date +%s.%N) gone pid=$attached" >> "$WATCH_LOG"
         break
       fi
-      sleep 0.1
+      sleep 0.25
     done
     [ -n "$STRACE_JOB" ] && kill "$STRACE_JOB" >/dev/null 2>&1 || true
     adb pull "/data/local/tmp/strace-$short.log" "crash-logs/strace-$short.log" >/dev/null 2>&1 || true
   ) &
   WATCH_PID=$!
 
-  adb shell am instrument -w -r \
-    -e class "$cls" \
-    $PKG.test/androidx.test.runner.AndroidJUnitRunner \
-    > "instrumentation-$short.txt" 2>&1
-  RC=$?
-
-  # Give the watcher a moment to observe the death + pull strace output.
-  sleep 3
-  kill "$WATCH_PID" >/dev/null 2>&1 || true
-  wait "$WATCH_PID" 2>/dev/null || true
-
-  if [ "$RC" -ne 0 ]; then
-    FAILED=1
-    echo "!!! $cls FAILED (exit=$RC)"
-    # Keep raw instrumentation output for the artifact.
-    mkdir -p crash-logs
-    cp "instrumentation-$short.txt" "crash-logs/instrumentation-$short.txt" 2>/dev/null || true
-    # Capture full-buffer logcat per class so a wrap of the post-mortem dump
-    # can't erase the death window; kernel ring via dmesg needs root (best effort).
-    adb shell "logcat -b all -d" > "crash-logs/logcat-$short.txt" 2>/dev/null || true
-    adb shell "dumpsys activity exit-info" > "crash-logs/exit-info-$short.txt" 2>/dev/null || true
-    adb shell "dumpsys dropbox --print" > "crash-logs/dropbox-$short.txt" 2>/dev/null || true
-    adb shell dmesg > "crash-logs/dmesg-$short.txt" 2>/dev/null || true
+  if ! ./gradlew --no-daemon connectedDebugAndroidTest \
+      -Pandroid.testInstrumentationRunnerArguments.class="$cls"; then
+    # Give the watcher a moment to observe the death + pull strace output.
+    sleep 3
+    kill "$WATCH_PID" >/dev/null 2>&1 || true
+    wait "$WATCH_PID" 2>/dev/null || true
+    # -b all: default buffers hide the events buffer, which is where
+    # am_kill/lmkd decisions land when the app process is SIGKILLed.
+    adb logcat -d -b all -v threadtime > "crash-logs/logcat-$short.txt" 2>&1 || true
+    # Post-mortem for silent SIGKILLs:
+    #  - unfiltered exit-info: ApplicationExitInfo (API 30+) records the
+    #    death reason/signal AMS saw; the package filter has come back
+    #    empty, so dump everything and filter later.
+    #  - dropbox: system keeps data_app_crash / native_crash entries.
+    #  - dmesg: kernel OOM lines (root-capable after `adb root` above).
+    adb shell dumpsys activity exit-info > "crash-logs/exit-info-$short.txt" 2>&1 || true
+    adb shell dumpsys dropbox --print > "crash-logs/dropbox-$short.txt" 2>&1 || true
+    adb shell dmesg > "crash-logs/dmesg-$short.txt" 2>&1 || true
+    echo "::error::instrumentation failed for $cls (crash-logs/logcat-$short.txt captured)"
+    rc=1
   else
-    echo "OK: $cls"
+    # Success: still stop the watcher cleanly.
+    sleep 3
+    kill "$WATCH_PID" >/dev/null 2>&1 || true
+    wait "$WATCH_PID" 2>/dev/null || true
+    adb pull "/data/local/tmp/strace-$short.log" "crash-logs/strace-$short.log" >/dev/null 2>&1 || true
   fi
 done
-
-exit $FAILED
+exit $rc
