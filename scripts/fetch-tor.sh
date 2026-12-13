@@ -61,6 +61,31 @@ cp /tmp/tor-aar/classes.jar "$ROOT/app/libs/tor-android-api.jar"
 # duplicate classes. Fails loudly if the expected entries disappear.
 zip -d "$ROOT/app/libs/tor-android-api.jar" 'org/torproject/jni/TorService*.class'
 
+# The AAR's classes are compiled at class-file version 68 (JDK 24), which
+# javac rejects once our own TorService.java forces it to read jtorctl's
+# classes from the classpath ("wrong version 68.0, should be 61.0").
+# kotlinc and d8 accept them either way; nothing in these20 simple classes
+# uses post-Java-17 features, so rewrite the version bytes to 61.
+python3 - "$ROOT/app/libs/tor-android-api.jar" <<'PYEOF'
+import struct, sys, zipfile
+
+path = sys.argv[1]
+fixed = 0
+with zipfile.ZipFile(path, "r") as zin:
+    items = [(info, zin.read(info.filename)) for info in zin.infolist()]
+with zipfile.ZipFile(path, "w") as zout:
+    for info, data in items:
+        if info.filename.endswith(".class") and data[:4] == b"\xca\xfe\xba\xbe":
+            major = struct.unpack(">H", data[6:8])[0]
+            if major > 61:
+                data = data[:6] + struct.pack(">H", 61) + data[8:]
+                fixed += 1
+        zout.writestr(info, data)
+if fixed == 0:
+    sys.exit("patch-jar-version: no classes above version 61 found — layout changed?")
+print(f"tor-android-api.jar: lowered class-file version of {fixed} classes to 61")
+PYEOF
+
 for abi in arm64-v8a armeabi-v7a x86_64; do
   mkdir -p "$ROOT/app/src/main/jniLibs/$abi"
   unzip -o -q /tmp/tor.aar "jni/$abi/libtor.so" -d /tmp/tor-aar
