@@ -3,20 +3,26 @@ package com.camoufox.browser.privacy
 import android.content.Context
 import android.content.Intent
 import android.net.VpnService
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 
 /**
  * Shared helpers for the on-device tunnel tests.
  *
  * WARP modes need the system VpnService consent (one dialog, persisted per
  * install). In CI the dialog has not been answered yet, so the helper
- * launches the consent activity and clicks the affirmative button with
- * UiAutomation (no extra test dependencies), then verifies that
- * `VpnService.prepare()` now returns null — a real, observed grant, not an
- * assumption.
+ * launches the consent activity and taps the affirmative button through
+ * UiAutomator, then verifies that `VpnService.prepare()` returns null — a
+ * real, observed grant, not an assumption.
+ *
+ * (`android.app.UiSelector` is not part of the public SDK, hence the
+ * androidx.test.uiautomator library.)
  */
 object TunnelTestSupport {
+
+    private val AFFIRMATIVE = "(?i)^(ok|allow|accept|continue|yes)$"
 
     /** Returns true when VPN consent is granted (waiting up to ~45s). */
     fun ensureVpnConsent(context: Context): Boolean {
@@ -24,37 +30,22 @@ object TunnelTestSupport {
         pending.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(pending) }
 
-        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val deadline = System.currentTimeMillis() + 45_000
         var clicked = false
         while (System.currentTimeMillis() < deadline) {
             if (VpnService.prepare(context) == null) return true
             if (!clicked) {
-                val button = findAffirmativeButton(ui)
+                val button = runCatching {
+                    device.wait(Until.hasObject(By.textMatches(AFFIRMATIVE)), 3_000)
+                    device.findObject(By.textMatches(AFFIRMATIVE))
+                }.getOrNull()
                 if (button != null) {
-                    val ok = runCatching {
-                        button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-                    }.getOrDefault(false)
-                    clicked = ok
+                    clicked = runCatching { button.click() }.getOrDefault(false)
                 }
             }
             Thread.sleep(500)
         }
         return VpnService.prepare(context) == null
-    }
-
-    /**
-     * Affirmative labels across API levels: OK / Allow / Accept /
-     * Continue. Returns the node of the first matching enabled button.
-     */
-    private fun findAffirmativeButton(
-        ui: android.app.UiAutomation,
-    ): AccessibilityNodeInfo? {
-        val selector = android.app.UiSelector()
-            .clickable(true)
-            .enabled(true)
-            .textMatches("(?i)^(ok|allow|accept|continue|yes)$")
-        val node = runCatching { ui.findObject(selector) }.getOrNull()
-        return node?.takeIf { it.exists() }
     }
 }
