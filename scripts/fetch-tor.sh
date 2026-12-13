@@ -61,5 +61,16 @@ for abi in arm64-v8a armeabi-v7a x86_64; do
   cp "/tmp/tor-aar/jni/$abi/libtor.so" "$ROOT/app/src/main/jniLibs/$abi/libtor.so"
 done
 
+# TorService runs tor_run_main() twice per start (verify + real) and
+# pt_free_all() leaks unconfigured_proxies_n across that boundary, which
+# aborts the process on the second run as soon as a ClientTransportPlugin
+# exists (our obfs4 torrc). Make pt_free_all() a no-op — see the header of
+# patch-libtor.py for the full analysis. Guarded byte-for-byte; runs on the
+# already sha256-verified AAR contents.
+python3 "$ROOT/scripts/patch-libtor.py" \
+  "$ROOT/app/src/main/jniLibs/arm64-v8a/libtor.so" \
+  "$ROOT/app/src/main/jniLibs/armeabi-v7a/libtor.so" \
+  "$ROOT/app/src/main/jniLibs/x86_64/libtor.so"
+
 echo "Tor artifacts:"
 ls -la "$ROOT/app/libs/tor-android-api.jar" "$ROOT"/app/src/main/jniLibs/*/*.so
