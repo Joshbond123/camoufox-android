@@ -21,6 +21,13 @@ do
     # -b all: default buffers hide the events buffer, which is where
     # am_kill/lmkd decisions land when the app process is SIGKILLed.
     adb logcat -d -b all -v threadtime > "logcat-$short.txt" 2>&1 || true
+    # Post-mortem for silent SIGKILLs: ApplicationExitInfo (API 30+) records
+    # the death reason/signal from AMS's point of view, and dmesg catches
+    # kernel OOM-killer lines that the logcat kernel ring has already
+    # overwritten by the time a test fails.
+    adb shell dumpsys activity exit-info com.camoufox.browser \
+      > "exit-info-$short.txt" 2>&1 || true
+    adb shell dmesg > "dmesg-$short.txt" 2>&1 || true
     echo "::error::instrumentation failed for $cls (logcat-$short.txt captured)"
     rc=1
     break
