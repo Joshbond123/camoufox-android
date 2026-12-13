@@ -18,7 +18,9 @@ do
   if ! ./gradlew --no-daemon connectedDebugAndroidTest \
       -Pandroid.testInstrumentationRunnerArguments.class="$cls"; then
     short="${cls##*.}"
-    adb logcat -d -v threadtime > "logcat-$short.txt" 2>&1 || true
+    # -b all: default buffers hide the events buffer, which is where
+    # am_kill/lmkd decisions land when the app process is SIGKILLed.
+    adb logcat -d -b all -v threadtime > "logcat-$short.txt" 2>&1 || true
     echo "::error::instrumentation failed for $cls (logcat-$short.txt captured)"
     rc=1
     break

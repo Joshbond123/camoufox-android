@@ -17,3 +17,5 @@ captures/
 *.keystore
 !debug.keystore
 secrets.properties
+__pycache__/
+*.pyc

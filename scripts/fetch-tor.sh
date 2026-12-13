@@ -55,6 +55,12 @@ mkdir -p /tmp/tor-aar "$ROOT/app/libs"
 unzip -o -q /tmp/tor.aar classes.jar -d /tmp/tor-aar
 cp /tmp/tor-aar/classes.jar "$ROOT/app/libs/tor-android-api.jar"
 
+# We ship our own org.torproject.jni.TorService source (same package, one
+# API-26 compatibility fix — see the file header), so the upstream class and
+# its inner classes must be removed from the jar or dex packaging fails with
+# duplicate classes. Fails loudly if the expected entries disappear.
+zip -d "$ROOT/app/libs/tor-android-api.jar" 'org/torproject/jni/TorService*.class'
+
 for abi in arm64-v8a armeabi-v7a x86_64; do
   mkdir -p "$ROOT/app/src/main/jniLibs/$abi"
   unzip -o -q /tmp/tor.aar "jni/$abi/libtor.so" -d /tmp/tor-aar
@@ -71,6 +77,47 @@ python3 "$ROOT/scripts/patch-libtor.py" \
   "$ROOT/app/src/main/jniLibs/arm64-v8a/libtor.so" \
   "$ROOT/app/src/main/jniLibs/armeabi-v7a/libtor.so" \
   "$ROOT/app/src/main/jniLibs/x86_64/libtor.so"
+
+# --- Refresh obfs4 bridge lines (best-effort) --------------------------------
+# The committed bridges.txt is only a fallback: stale bridge lines are the
+# usual reason bootstrap never completes. We prepend freshly collected,
+# TCP-tested obfs4 bridges (community hourly collector — bridge addresses
+# are public Tor Project data) plus whatever BridgeDB serves this IP, keep
+# the committed list behind them, and do NOT fail the build if every source
+# is unreachable.
+BRIDGES="$ROOT/app/src/main/assets/tor/bridges.txt"
+tmp="$(mktemp)"
+grab_valid() { # stdin -> append lines matching the strict obfs4 format
+  python3 -c '
+import re, sys
+pat = re.compile(r"obfs4 \d{1,3}(?:\.\d{1,3}){3}:\d{1,5} [0-9A-F]{40} cert=[A-Za-z0-9+/=]+ iat-mode=[01]")
+for line in sys.stdin:
+    line = line.strip()
+    if pat.match(line):
+        print(line)
+'
+}
+curl -fsSL --max-time 25 -A "$UA" \
+  "https://raw.githubusercontent.com/center2055/OnionHop-Bridges-Collector/main/bridge/obfs4_tested.txt" \
+  2>/dev/null | grab_valid >> "$tmp" || true
+curl -fsSL --max-time 25 -A "$UA" \
+  "https://bridges.torproject.org/bridges?transport=obfs4" \
+  2>/dev/null | python3 -c '
+import html, re, sys
+pat = re.compile(r"obfs4 \d{1,3}(?:\.\d{1,3}){3}:\d{1,5} [0-9A-F]{40} cert=[A-Za-z0-9+/=]+ iat-mode=[01]")
+for m in pat.finditer(html.unescape(sys.stdin.read())):
+    print(m.group(0))
+' >> "$tmp" || true
+sort -u "$tmp" -o "$tmp"
+n_fresh="$(wc -l < "$tmp" | tr -d " ")"
+if [ "$n_fresh" -ge 5 ]; then
+  { head -n 12 "$tmp"; cat "$BRIDGES"; } | awk "NF && !seen[\$0]++" > "$BRIDGES.new"
+  mv "$BRIDGES.new" "$BRIDGES"
+  echo "bridges.txt: prepended up to 12 fresh obfs4 lines ($n_fresh collected)"
+else
+  echo "bridges.txt: only $n_fresh fresh lines from mirrors; keeping committed list" >&2
+fi
+rm -f "$tmp"
 
 echo "Tor artifacts:"
 ls -la "$ROOT/app/libs/tor-android-api.jar" "$ROOT"/app/src/main/jniLibs/*/*.so
