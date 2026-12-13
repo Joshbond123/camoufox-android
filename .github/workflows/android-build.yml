@@ -201,7 +201,29 @@ jobs:
           profile: pixel_6
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: ./gradlew --no-daemon connectedDebugAndroidTest
+          # Run one class per invocation: a native/uncaught crash in one
+          # tunnel test must not kill the others, and on failure we grab
+          # logcat while the emulator is still alive.
+          script: |
+            set -u
+            rc=0
+            for cls in \
+              com.camoufox.browser.LauncherSmokeTest \
+              com.camoufox.browser.privacy.TorTunnelTest \
+              com.camoufox.browser.privacy.WarpTunnelTest \
+              com.camoufox.browser.privacy.CombinedTunnelTest
+            do
+              echo "=== connectedDebugAndroidTest: $cls ==="
+              if ! ./gradlew --no-daemon connectedDebugAndroidTest \
+                  -Pandroid.testInstrumentationRunnerArguments.class="$cls"; then
+                short="${cls##*.}"
+                adb logcat -d -v threadtime > "logcat-$short.txt" 2>&1 || true
+                echo "::error::instrumentation failed for $cls (logcat-$short.txt captured)"
+                rc=1
+                break
+              fi
+            done
+            exit $rc
 
       - name: Upload instrumentation report
         if: always()
@@ -211,6 +233,14 @@ jobs:
           path: |
             app/build/reports/androidTests/
             app/build/outputs/androidTest-results/
+          if-no-files-found: warn
+
+      - name: Upload crash logcat
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logcat-api-${{ matrix.api-level }}
+          path: logcat-*.txt
           if-no-files-found: warn
 
   # ------------------------------------------------------------------
