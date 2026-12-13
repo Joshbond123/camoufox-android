@@ -10,7 +10,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -40,7 +39,9 @@ class WarpTunnelTest {
         setModeBlocking(PrivacyMode.OFF)
 
         // WARP needs the system VPN consent (one dialog, persisted).
-        assumeTrue(
+        // Fail loudly (never skip) if consent cannot be granted: a silent
+        // skip would leave the WARP requirement unverified.
+        org.junit.Assert.assertTrue(
             "VPN consent could not be granted on this emulator",
             TunnelTestSupport.ensureVpnConsent(app),
         )
