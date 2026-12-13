@@ -57,7 +57,7 @@ do
       pid=$(adb shell pidof -s com.camoufox.browser 2>/dev/null | tr -d '\r' | awk '{print $1}')
       if [ -n "$pid" ] && [ -z "$attached" ]; then
         echo "$(date +%s.%N) attached pid=$pid" >> "$WATCH_LOG"
-        adb shell "strace -f -tt -e trace=kill,tgkill,tkill,pidfd_send_signal,exit_group -o /data/local/tmp/strace-$short.log -p $pid" \
+        adb shell "strace -f -tt -e trace=kill,tgkill,tkill,exit_group -o /data/local/tmp/strace-$short.log -p $pid" \
           >> "crash-logs/strace-$short.err" 2>&1 &
         STRACE_JOB=$!
         attached=$pid
