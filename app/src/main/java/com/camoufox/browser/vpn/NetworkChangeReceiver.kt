@@ -20,17 +20,20 @@ class NetworkChangeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         val app = context.applicationContext as? CamoufoxApp ?: return
         val vpn = app.vpn
-        if (vpn.state.value !is VpnState.Connected &&
-            vpn.state.value !is VpnState.Connecting
-        ) return
+        val privacy = app.privacy
+        val protonActive = vpn.state.value is VpnState.Connected ||
+            vpn.state.value is VpnState.Connecting
+        val warpActive = privacy.isWarpActive
+        if (!protonActive && !warpActive) return
 
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return
         val network: Network = cm.activeNetwork ?: return
         val caps = cm.getNetworkCapabilities(network) ?: return
         val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-        Log.i(TAG, "Network changed, internet=$hasInternet")
-        vpn.onNetworkAvailable(hasInternet)
+        Log.i(TAG, "Network changed, internet=$hasInternet (proton=$protonActive warp=$warpActive)")
+        if (protonActive) vpn.onNetworkAvailable(hasInternet)
+        if (warpActive) privacy.onNetworkAvailable(hasInternet)
     }
 
     companion object {

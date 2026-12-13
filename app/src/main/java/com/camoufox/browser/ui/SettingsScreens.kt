@@ -142,6 +142,7 @@ fun SettingsScreen(viewModel: BrowserViewModel) {
         NavRow(Icons.Default.Lock, "Fingerprint protection", "Identity, WebRTC, timezone", onClick = { viewModel.navigate(Screen.Fingerprint) })
         NavRow(Icons.Default.Info, "Privacy dashboard", "Verified protections", onClick = { viewModel.navigate(Screen.Dashboard) })
         NavRow(Icons.Default.Place, "Proton VPN", "Kill switch, leak protection", onClick = { viewModel.navigate(Screen.Vpn) })
+        NavRow(Icons.Default.Info, "Tor & WARP tunnels", "Built-in Tor, free WARP, Tor over WARP", onClick = { viewModel.navigate(Screen.Privacy) })
         HorizontalDivider()
 
         SectionHeader("Engine")

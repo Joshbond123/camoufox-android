@@ -63,6 +63,15 @@ class MainActivity : ComponentActivity(), UiHost, ContextProvider {
             }
         }
 
+    private val privacyConsentLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) {
+                viewModel.runPendingPrivacyMode()
+            } else {
+                viewModel.privacyConsentDenied()
+            }
+        }
+
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
             val allGranted = grants.values.all { it }
@@ -132,6 +141,20 @@ class MainActivity : ComponentActivity(), UiHost, ContextProvider {
                 activity = this,
                 viewModel = viewModel,
             )
+        }
+    }
+
+    private var privacyRestored = false
+
+    override fun onResume() {
+        super.onResume()
+        // Restore the persisted privacy tunnel now that the app is in the
+        // foreground — starting TorService/VpnService from a background
+        // process is not allowed, and Application.onCreate is too early.
+        // Guarded so it runs once per activity instance.
+        if (!privacyRestored) {
+            privacyRestored = true
+            app.privacy.restoreAtStartup()
         }
     }
 
@@ -301,6 +324,25 @@ class MainActivity : ComponentActivity(), UiHost, ContextProvider {
             vpnConsentLauncher.launch(prepare)
         } else {
             viewModel.runPendingConnect()
+        }
+    }
+
+    /**
+     * Entry point used by the privacy screen. Modes that establish a
+     * device-wide TUN (WARP, Tor over WARP) need the same VpnService
+     * consent as Proton; pure Tor mode is app-local (SOCKS) and needs none.
+     */
+    fun requestPrivacyMode(mode: com.camoufox.browser.privacy.PrivacyMode) {
+        viewModel.pendingPrivacyMode = mode
+        val needsTunnel =
+            mode == com.camoufox.browser.privacy.PrivacyMode.WARP ||
+                mode == com.camoufox.browser.privacy.PrivacyMode.TOR_OVER_WARP
+        val prepare: Intent? =
+            if (needsTunnel) android.net.VpnService.prepare(this) else null
+        if (prepare != null) {
+            privacyConsentLauncher.launch(prepare)
+        } else {
+            viewModel.runPendingPrivacyMode()
         }
     }
 }

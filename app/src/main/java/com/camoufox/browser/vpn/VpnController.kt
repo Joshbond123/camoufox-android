@@ -101,6 +101,14 @@ class VpnController(private val context: Context) {
     suspend fun connect(serverId: String? = null) = withContext(Dispatchers.IO) {
         if (!connecting.compareAndSet(false, true)) return@withContext
         try {
+            // Only one device-wide tunnel at a time: the built-in Tor/WARP
+            // modes own the route while active.
+            if (app.privacy.blocksProtonConnect()) {
+                _state.value = VpnState.Failed(
+                    "Built-in Tor/WARP is active — disable it before connecting to Proton"
+                )
+                return@withContext
+            }
             if (!credentials.isLoggedIn) {
                 _state.value = VpnState.Failed("Not logged in to Proton VPN")
                 return@withContext

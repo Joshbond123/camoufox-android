@@ -51,7 +51,14 @@ android {
 
     packaging {
         jniLibs {
-            useLegacyPackaging = false
+            // Compress native libs in the APK (smaller artifacts — required
+            // for the <100MB per-APK size gate; GeckoView's libxul alone is
+            // ~100MB uncompressed per ABI).
+            useLegacyPackaging = true
+            // Do not re-strip the Go/C binaries (liblyrebird, libtor,
+            // wireguard-go): upstream ships them release-ready and the
+            // toolchain strip step has proven unreliable for Go ELFs.
+            keepDebugSymbols += setOf("**/*.so")
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -63,6 +70,18 @@ android {
                 "META-INF/NOTICE.md",
                 "META-INF/NOTICE.txt",
             )
+        }
+    }
+
+    // One APK per ABI: the size gate applies to each artifact (<100MB).
+    // Universal APK disabled — a single fat APK with every ABI's
+    // libxul/libtor/lyrebird cannot fit the budget.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a", "x86_64")
+            isUniversalApk = false
         }
     }
 
@@ -103,6 +122,16 @@ dependencies {
     // Proton VPN official WireGuard tunnel library (Apache-2.0).
     implementation("me.proton.vpn:wireguard-android:1.0.20230512.29")
 
+    // Embedded Tor API (TorService + control classes) from
+    // guardianproject/tor-android (BSD-3-Clause). The jar (classes only —
+    // no resources, no bundled geoip) and the libtor.so binaries are
+    // extracted from the pinned AAR by CI before Gradle runs; keeping them
+    // out of the AAR dependency saves ~27MB of geoip data per APK.
+    val torApiJar = file("libs/tor-android-api.jar")
+    if (torApiJar.exists()) {
+        implementation(files(torApiJar))
+    }
+
     // Networking for the Proton API integration.
     implementation("com.squareup.okhttp3:okhttp:5.5.1")
     implementation("com.squareup.okhttp3:logging-interceptor:5.5.1")
@@ -110,6 +139,10 @@ dependencies {
 
     // Encrypted credential storage.
     implementation("androidx.security:security-crypto:1.1.0")
+
+    // TorService (extracted classes.jar) broadcasts status through
+    // LocalBroadcastManager — declared dependency of guardianproject's AAR.
+    implementation("androidx.localbroadcastmanager:localbroadcastmanager:1.1.0")
 
     // Proton crypto: Ed25519 key handling (certificate) and OpenPGP verification
     // of the signed SRP modulus. BouncyCastle also provides the Ed25519 fallback
@@ -125,6 +158,9 @@ dependencies {
     // hitting Maven Central (espresso-core -> hamcrest-library:1.3).
     testImplementation("org.hamcrest:hamcrest-library:1.3")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+    // Real org.json for the WARP API fixtures (the mockable android.jar
+    // stubs its methods).
+    testImplementation("org.json:json:20240303")
 
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:core:1.7.0")

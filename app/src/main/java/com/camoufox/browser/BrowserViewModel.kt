@@ -6,6 +6,8 @@ import com.camoufox.browser.data.BrowserDatabase
 import com.camoufox.browser.engine.BrowserEngine
 import com.camoufox.browser.engine.TabManager
 import com.camoufox.browser.fingerprint.FingerprintSettings
+import com.camoufox.browser.privacy.PrivacyMode
+import com.camoufox.browser.privacy.PrivacyTunnelController
 import com.camoufox.browser.vpn.VpnController
 import com.camoufox.browser.vpn.VpnState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,6 +24,7 @@ sealed class Screen {
     data object Settings : Screen()
     data object Fingerprint : Screen()
     data object Vpn : Screen()
+    data object Privacy : Screen()
     data object Dashboard : Screen()
     data object About : Screen()
 }
@@ -300,6 +303,41 @@ class BrowserViewModel(private val app: CamoufoxApp) : ViewModel() {
     }
 
     fun setKillSwitch(enabled: Boolean) = vpn.setKillSwitch(enabled)
+
+    // ------------------------------------------------------------------
+    // Built-in privacy tunnels (Tor / WARP)
+    // ------------------------------------------------------------------
+
+    /** Live state of the privacy tunnels for the privacy screen/dashboard. */
+    val privacyState: kotlinx.coroutines.flow.StateFlow<PrivacyTunnelController.PrivacyState>
+        get() = app.privacy.state
+
+    var pendingPrivacyMode: PrivacyMode? = null
+
+    /** Apply the mode chosen on the privacy screen (consent already handled). */
+    fun runPendingPrivacyMode() {
+        val mode = pendingPrivacyMode ?: return
+        pendingPrivacyMode = null
+        viewModelScope.launch {
+            val err = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                app.privacy.setMode(mode)
+            }
+            if (err != null) {
+                showSnackbar(err)
+                return@launch
+            }
+            // Restart the engine so the proxy/WebRTC startup prefs match the
+            // mode (the file was rewritten by setMode via the persisted store).
+            runCatching { engine.restart() }
+                .onSuccess { showSnackbar("Privacy mode: ${mode.label}") }
+                .onFailure { showSnackbar("Applied, but engine restart failed") }
+        }
+    }
+
+    fun privacyConsentDenied() {
+        pendingPrivacyMode = null
+        showSnackbar("VPN permission denied")
+    }
 
     // ------------------------------------------------------------------
     // Settings / engine

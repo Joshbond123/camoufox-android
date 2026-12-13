@@ -135,11 +135,24 @@ class BrowserEngine(
      */
     private fun verifyStartupPrefs(rt: GeckoRuntime) {
         GeckoPreferenceController.getGeckoPrefs(
-            listOf(EnginePrefs.MARKER_PREF, "media.peerconnection.ice.obfuscate_host_addresses")
+            listOf(
+                EnginePrefs.MARKER_PREF,
+                "media.peerconnection.ice.obfuscate_host_addresses",
+                "network.proxy.type",
+                "network.proxy.socks_remote_dns",
+                "media.peerconnection.enabled",
+            )
         ).accept(
             { list ->
                 val marker = list?.firstOrNull { it.pref == EnginePrefs.MARKER_PREF }
-                Log.i(TAG, "Engine pref marker=${marker?.value} (expected ${EnginePrefs.MARKER_VALUE})")
+                val proxyType = list?.firstOrNull { it.pref == "network.proxy.type" }?.value
+                val socksDns = list?.firstOrNull { it.pref == "network.proxy.socks_remote_dns" }?.value
+                val webrtc = list?.firstOrNull { it.pref == "media.peerconnection.enabled" }?.value
+                Log.i(
+                    TAG,
+                    "Engine pref marker=${marker?.value} (expected ${EnginePrefs.MARKER_VALUE}) " +
+                        "proxyType=$proxyType socksRemoteDns=$socksDns peerconnection=$webrtc",
+                )
                 prefsVerified = marker?.value?.toString() == EnginePrefs.MARKER_VALUE
             },
             { e -> Log.w(TAG, "Pref verification failed", e) },

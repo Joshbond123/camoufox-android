@@ -11,14 +11,23 @@ concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # Pinned native inputs (supply-chain + reproducibility). The scripts
+  # carry the same defaults; the values here make the pins visible.
+  TOR_AAR_VERSION: "0.4.9.18.1"
+  TOR_AAR_SHA256: "85083f2e4dcffdda46849b10cda81cbfaf7e484fb0fad3c23b91ee5f7c9ab061"
+  LYREBIRD_VERSION: "v0.0.0-20261201155143-0332f937b740"
+  GO_VERSION: "1.24.4"
+
 jobs:
   # ------------------------------------------------------------------
   # 1) Assemble the real APK + run the JVM unit test suite.
-  #    VPN coverage in this job is MOCKED ONLY: SRP oracle vectors and
-  #    fixture-based API tests run without network and without secrets.
+  #    SRP oracle vectors + fixture API tests (no network, no secrets),
+  #    plus pure-logic tests for the tunnel layer (torrc contract,
+  #    WARP enrolment privacy, trace parsing).
   # ------------------------------------------------------------------
   unit-and-build:
-    name: "Build APK + unit tests (mocked VPN)"
+    name: "Build APK + unit tests"
     runs-on: ubuntu-latest
     env:
       GRADLE_OPTS: "-Xmx3g -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=4"
@@ -32,6 +41,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Go (lyrebird obfs4 transport)
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -40,14 +55,41 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Unit tests (mocked VPN — SRP oracle, fixtures; no network)
+      - name: Fetch Tor binaries + API jar (pinned, sha256-verified)
+        run: bash scripts/fetch-tor.sh
+
+      - name: Build lyrebird (obfs4) for all three ABIs
+        run: bash scripts/build-lyrebird.sh
+
+      - name: Unit tests (SRP oracle, fixtures, tunnel logic; no network)
         run: ./gradlew --no-daemon testReleaseUnitTest
 
-      - name: Assemble release APK (all three ABIs)
+      - name: Assemble release APK (one APK per ABI)
         run: ./gradlew --no-daemon assembleRelease
 
       - name: Assemble debug APK (emulator install target)
         run: ./gradlew --no-daemon assembleDebug
+
+      - name: Enforce <100MB per APK
+        run: |
+          set -euo pipefail
+          limit=$((100 * 1024 * 1024))
+          fail=0
+          found=0
+          for apk in app/build/outputs/apk/release/*.apk app/build/outputs/apk/debug/*.apk; do
+            [ -e "$apk" ] || continue
+            found=1
+            size=$(stat -c%s "$apk")
+            mb=$(awk "BEGIN{printf \"%.1f\", $size/1048576}")
+            printf '%10d bytes (%s MB)  %s\n' "$size" "$mb" "$apk"
+            if [ "$size" -ge "$limit" ]; then
+              echo "::error::$apk is ${mb}MB — must be under 100MB"
+              fail=1
+            fi
+          done
+          [ "$found" -eq 1 ] || { echo "::error::no APKs found to check"; exit 1; }
+          [ "$fail" -eq 0 ] && echo "All APKs are under 100MB"
+          exit "$fail"
 
       - name: Upload unit test report
         if: always()
@@ -71,19 +113,20 @@ jobs:
 
   # ------------------------------------------------------------------
   # 2) Emulator matrix: min supported API (26) + a recent API (35),
-  #    x86_64 ABI (the APK also ships arm64-v8a/armeabi-v7a; those are
-  #    covered by the ABI filter in build.gradle and run on physical
-  #    ARM devices). Runs the instrumentation smoke suite against the
-  #    real Gecko engine.
-  #    NOTE: REAL Proton VPN connection tests are intentionally NOT run
-  #    here — they require live credentials and are executed only on a
-  #    physical device (docs/BUILD_INSTRUCTIONS.md §VPN testing).
+  #    x86_64. Runs the instrumentation suite against the real engine:
+  #      - launcher smoke (Gecko up);
+  #      - REAL embedded Tor: obfs4 bootstrap + check.torproject.org
+  #        says IsTor=true through the local SOCKS port;
+  #      - REAL Cloudflare WARP: anonymous enrolment + cdn-cgi/trace
+  #        says warp=on through the system TUN;
+  #      - REAL Tor-over-WARP: both layers verified in one state.
+  #    Proton VPN stays credential-gated and is NOT run here.
   # ------------------------------------------------------------------
   instrumentation-emulator:
-    name: "Emulator tests (API ${{ matrix.api-level }}, mocked VPN)"
+    name: "Emulator tests (API ${{ matrix.api-level }}): real Tor + WARP"
     needs: unit-and-build
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -114,6 +157,12 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Go (lyrebird obfs4 transport)
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -121,6 +170,12 @@ jobs:
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+
+      - name: Fetch Tor binaries + API jar (pinned, sha256-verified)
+        run: bash scripts/fetch-tor.sh
+
+      - name: Build lyrebird (obfs4) for all three ABIs
+        run: bash scripts/build-lyrebird.sh
 
       - name: Run instrumentation tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -158,6 +213,17 @@ jobs:
         with:
           name: camoufox-android-release
           path: dist
+
+      - name: Verify downloaded APKs are under 100MB
+        run: |
+          set -euo pipefail
+          limit=$((100 * 1024 * 1024))
+          for apk in dist/*.apk; do
+            size=$(stat -c%s "$apk")
+            mb=$(awk "BEGIN{printf \"%.1f\", $size/1048576}")
+            printf '%s  %s MB\n' "$apk" "$mb"
+            [ "$size" -lt "$limit" ] || { echo "::error::$apk exceeds 100MB"; exit 1; }
+          done
 
       - name: Upload final artifacts
         uses: actions/upload-artifact@v4

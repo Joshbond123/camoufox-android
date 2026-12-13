@@ -89,6 +89,13 @@
             tools:ignore="ForegroundServicePermission"
             tools:node="merge" />
 
+        <!-- Embedded Tor daemon from guardianproject/tor-android (source-
+             copied service; libtor.so ships in jniLibs). Runs the bridge-only
+             obfs4 configuration written by TorrcBuilder. -->
+        <service
+            android:name="org.torproject.jni.TorService"
+            android:exported="false" />
+
         <!-- Network-state monitor for VPN auto-reconnect. -->
         <receiver
             android:name=".vpn.NetworkChangeReceiver"

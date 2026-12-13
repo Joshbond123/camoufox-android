@@ -35,3 +35,14 @@
 -keepclasseswithmembernames class * {
     native <methods>;
 }
+
+# Embedded Tor service (guardianproject/tor-android classes-only jar).
+# The service is instantiated by name from the manifest; keep the control
+# classes it talks to over the local binder.
+-keep class org.torproject.jni.** { *; }
+-keep class net.freehaven.tor.control.** { *; }
+-dontwarn org.torproject.**
+-dontwarn net.freehaven.**
+
+# Cloudflare WARP anonymous enrolment (okhttp + org.json, all platform/kept).
+-keep class com.camoufox.browser.vpn.warp.** { *; }

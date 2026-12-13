@@ -88,6 +88,7 @@ fun CamoufoxAppUi(
                     Screen.Settings -> SettingsScreen(viewModel)
                     Screen.Fingerprint -> FingerprintScreen(viewModel)
                     Screen.Vpn -> VpnScreen(activity, viewModel)
+                    Screen.Privacy -> PrivacyScreen(activity, viewModel)
                     Screen.Dashboard -> DashboardScreen(viewModel)
                     Screen.About -> AboutScreen(viewModel)
                 }

@@ -87,5 +87,47 @@ class WgTunnel(private var tunnelName: String) : Tunnel {
                 .setInterface(iface)
                 .build()
         }
+
+        /** Default WireGuard MTU used by the official Cloudflare WARP app. */
+        const val WARP_MTU = 1280
+
+        /**
+         * Build the full-tunnel Cloudflare WARP WireGuard config from the
+         * anonymous enrolment response (see WarpClient). Same fail-closed
+         * IPv6 rule as [buildConfig]: ::/0 always present so v6 traffic is
+         * carried (or dropped) inside the tunnel, never leaked outside it.
+         */
+        fun buildWarpConfig(
+            serverPublicKey: String,
+            endpoint: String,
+            clientPrivateKey: String,
+            addressV4: String,
+            addressV6: String,
+            dnsServers: List<String>,
+            mtu: Int = WARP_MTU,
+        ): Config {
+            val peer = Peer.Builder()
+                .parsePublicKey(serverPublicKey)
+                .parseEndpoint(endpoint)
+                .parseAllowedIPs("0.0.0.0/0, ::/0")
+                .setPersistentKeepalive(25)
+                .build()
+
+            val iface = Interface.Builder()
+                .parseAddresses(withPrefix(addressV4, 32) + ", " + withPrefix(addressV6, 128))
+                .parseDnsServers(dnsServers.joinToString(","))
+                .parsePrivateKey(clientPrivateKey)
+                .parseMtu(mtu.toString())
+                .build()
+
+            return Config.Builder()
+                .addPeer(peer)
+                .setInterface(iface)
+                .build()
+        }
+
+        /** Ensure an address carries its CIDR suffix (the API returns bare IPs). */
+        private fun withPrefix(address: String, prefix: Int): String =
+            if (address.contains('/')) address else "$address/$prefix"
     }
 }

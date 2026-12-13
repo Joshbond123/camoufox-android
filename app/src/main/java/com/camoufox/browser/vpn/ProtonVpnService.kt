@@ -45,7 +45,11 @@ class ProtonVpnService : GoBackend.VpnService() {
     }
 
     override fun onDestroy() {
-        (application as CamoufoxApp).vpn.onServiceDestroyed()
+        val app = application as CamoufoxApp
+        app.vpn.onServiceDestroyed()
+        // The same service instance also hosts the WARP tunnel: report the
+        // death so the privacy controller can fail-closed or reconnect.
+        app.privacy.onServiceDestroyed()
         super.onDestroy()
     }
 
