@@ -222,9 +222,8 @@ jobs:
         with:
           name: logcat-api-${{ matrix.api-level }}
           path: |
-            logcat-*.txt
-            exit-info-*.txt
-            dmesg-*.txt
+            crash-logs/*
+            instrumentation-*.txt
           if-no-files-found: warn
 
   # ------------------------------------------------------------------
