@@ -7,15 +7,47 @@
 # mode does not need GeoIPFile and every MB counts against the <100MB gate.
 #
 # Pinned + sha256-verified: bump both values together.
+#
+# Download robustness: Maven Central rate-limits datacenter IPs (HTTP 429,
+# observed on GitHub-hosted runners), so we try the canonical host first,
+# then Google's read-only mirror of Central (separate infrastructure, same
+# bytes — the sha256 check proves it), then repo.maven.apache.org, with
+# retries on every host.
 set -euo pipefail
 
 TOR_AAR_VERSION="${TOR_AAR_VERSION:-0.4.9.18.1}"
 TOR_AAR_SHA256="${TOR_AAR_SHA256:-85083f2e4dcffdda46849b10cda81cbfaf7e484fb0fad3c23b91ee5f7c9ab061}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PATH_PART="info/guardianproject/tor-android/${TOR_AAR_VERSION}/tor-android-${TOR_AAR_VERSION}.aar"
+UA="camoufox-android-build/1.0 (+https://github.com/Joshbond123/camoufox-android)"
 
-url="https://repo1.maven.org/maven2/info/guardianproject/tor-android/${TOR_AAR_VERSION}/tor-android-${TOR_AAR_VERSION}.aar"
-echo "Fetching $url"
-curl -fsSL -o /tmp/tor.aar "$url"
+BASES=(
+  "https://repo1.maven.org/maven2"
+  "https://maven-central.storage-download.googleapis.com/maven2"
+  "https://repo.maven.apache.org/maven2"
+)
+
+download() {
+  local url="$1" out="$2"
+  curl -fsSL --retry 3 --retry-delay 4 --retry-all-errors \
+    -A "$UA" -o "$out" "$url"
+}
+
+ok=0
+for base in "${BASES[@]}"; do
+  url="$base/$PATH_PART"
+  echo "Fetching $url"
+  if download "$url" /tmp/tor.aar; then
+    ok=1
+    break
+  fi
+  echo "  ^ failed, trying next mirror" >&2
+done
+if [ "$ok" -ne 1 ]; then
+  echo "::error::could not download tor-android AAR from any mirror" >&2
+  exit 1
+fi
+
 echo "${TOR_AAR_SHA256}  /tmp/tor.aar" | sha256sum -c -
 
 rm -rf /tmp/tor-aar
