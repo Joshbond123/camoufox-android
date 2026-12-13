@@ -77,7 +77,7 @@ fun PrivacyScreen(activity: MainActivity, viewModel: BrowserViewModel) {
                 title = { Text("Privacy tunnels") },
                 navigationIcon = {
                     IconButton(onClick = { viewModel.navigate(com.camoufox.browser.Screen.Settings) }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(

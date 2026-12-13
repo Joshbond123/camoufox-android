@@ -66,7 +66,7 @@ class TorManager(private val context: Context) {
         _state.value = TorState(starting = true, obfs4Active = true)
         try {
             val lyrebird = File(context.applicationInfo.nativeLibraryDir, PT_BINARY)
-            if (!lyrebridExists(lyrebird)) {
+            if (!lyrebirdExists(lyrebird)) {
                 fail("Pluggable transport binary missing (${lyrebird.name})")
                 return
             }

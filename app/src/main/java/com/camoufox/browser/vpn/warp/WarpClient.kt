@@ -152,7 +152,7 @@ class WarpClient(private val transport: WarpTransport = WarpHttp()) {
 
     private fun rawX25519(encoded: ByteArray): ByteArray = when {
         encoded.size == 32 -> encoded
-        encoded.size > 32 -> encoded.takeLast(32)
+        encoded.size > 32 -> encoded.copyOfRange(encoded.size - 32, encoded.size)
         else -> error("unexpected X25519 key encoding size ${encoded.size}")
     }
 

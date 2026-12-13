@@ -93,13 +93,12 @@ object Egress {
             }
         }
         val socket: Socket = if (useTls) {
-            val ctx = SSLContext.getDefault()
-            val factory = ctx.socketFactory
+            val factory = SSLContext.getDefault().socketFactory
             // SNI = host; certificate validated against the host CA store.
-            factory.createSocket(plain, host, 443, true) as SSLSocket.apply {
-                soTimeout = timeoutMs
-                startHandshake()
-            }
+            val ssl = factory.createSocket(plain, host, 443, true) as SSLSocket
+            ssl.soTimeout = timeoutMs
+            ssl.startHandshake()
+            ssl
         } else {
             plain
         }
