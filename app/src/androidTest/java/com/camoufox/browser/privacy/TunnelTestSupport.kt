@@ -49,7 +49,7 @@ object TunnelTestSupport {
         for (label in AFFIRMATIVE_LABELS) {
             val button: UiObject2 = runCatching { device.findObject(By.text(label)) }
                 .getOrNull() ?: continue
-            val ok = runCatching { button.click() }.getOrDefault(false)
+            val ok = runCatching { button.click() }.isSuccess
             if (ok) return true
         }
         return false
