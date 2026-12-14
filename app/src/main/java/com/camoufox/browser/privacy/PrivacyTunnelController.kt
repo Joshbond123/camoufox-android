@@ -257,6 +257,7 @@ class PrivacyTunnelController(private val context: Context) {
             backend.setState(warpTunnel, Tunnel.State.UP, wgConfig)
             warpUp = true
             Log.i(TAG, "WARP tunnel UP (${config.endpoint})")
+            startWarpDiagnostics()
             null
         } catch (e: Exception) {
             Log.w(TAG, "WARP start failed", e)
@@ -270,6 +271,50 @@ class PrivacyTunnelController(private val context: Context) {
         runCatching { backend.setState(warpTunnel, Tunnel.State.DOWN, null) }
             .onFailure { Log.w(TAG, "WARP down failed", it) }
         warpUp = false
+    }
+
+    /**
+     * One-shot datapath diagnosis a few seconds after the tunnel comes up:
+     * dumps the WireGuard UAPI state (handshake age, rx/tx), the WG socket
+     * fds, a DNS lookup and a direct TCP probe, plus the active network.
+     * Distinguishes "handshake never completes" from "app traffic never
+     * reaches the tunnel" when a trace or Tor bootstrap stalls.
+     */
+    private fun startWarpDiagnostics() {
+        scope.launch {
+            kotlinx.coroutines.delay(4_000)
+            runCatching {
+                val hf = GoBackend::class.java.getDeclaredField("currentTunnelHandle")
+                hf.isAccessible = true
+                val handle = hf.getInt(backend)
+                val cfg = com.proton.gopenpgp.wgAndroid.WgAndroid.wgGetConfig(handle)
+                Log.i(TAG, "WARP-DIAG uapi=${cfg.replace('\n', ' ')}")
+                Log.i(
+                    TAG,
+                    "WARP-DIAG wgSockets v4=${com.proton.gopenpgp.wgAndroid.WgAndroid.wgGetSocketV4(handle)}" +
+                        " v6=${com.proton.gopenpgp.wgAndroid.WgAndroid.wgGetSocketV6(handle)}",
+                )
+            }.onFailure { Log.i(TAG, "WARP-DIAG uapi-fail: $it") }
+            runCatching {
+                val ips = java.net.InetAddress.getAllByName("www.cloudflare.com")
+                Log.i(TAG, "WARP-DIAG dns=${ips.joinToString()}")
+            }.onFailure { Log.i(TAG, "WARP-DIAG dns-fail: $it") }
+            runCatching {
+                java.net.Socket().use { s ->
+                    s.connect(java.net.InetSocketAddress("1.1.1.1", 443), 5_000)
+                }
+                Log.i(TAG, "WARP-DIAG tcp 1.1.1.1:443 OK")
+            }.onFailure { Log.i(TAG, "WARP-DIAG tcp 1.1.1.1:443 FAIL: $it") }
+            runCatching {
+                val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+                val lp = cm.getLinkProperties(cm.activeNetwork)
+                Log.i(
+                    TAG,
+                    "WARP-DIAG active=${cm.activeNetwork} iface=${lp?.interfaceName}" +
+                        " dns=${lp?.dnsServers} routes=${lp?.routes}",
+                )
+            }.onFailure { Log.i(TAG, "WARP-DIAG net-fail: $it") }
+        }
     }
 
     // ------------------------------------------------------------------
