@@ -23,7 +23,7 @@ object X25519 {
     /** RFC 7748 a24 = (486662 - 2) / 4 */
     private val A24 = BigInteger.valueOf(121665)
 
-    private val BASEPOINT = byteArrayOf(9)
+    private val BASEPOINT = byteArrayOf(9) + ByteArray(31)
 
     private val random = SecureRandom()
 
