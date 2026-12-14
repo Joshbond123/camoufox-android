@@ -255,6 +255,11 @@ class PrivacyTunnelController(private val context: Context) {
             )
             warpTunnel.config = wgConfig
             backend.setState(warpTunnel, Tunnel.State.UP, wgConfig)
+            // Proton's wireguard-go state manager keeps the device INACTIVE
+            // until SetNetworkAvailable(true) — without this the tunnel
+            // accepts config but never transmits (tx_bytes stays0, no
+            // handshake/keepalive, all traffic black-holes).
+            backend.setNetworkAvailable(true)
             warpUp = true
             Log.i(TAG, "WARP tunnel UP (${config.endpoint})")
             startWarpDiagnostics()

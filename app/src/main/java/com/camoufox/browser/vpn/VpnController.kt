@@ -145,6 +145,9 @@ class VpnController(private val context: Context) {
             )
             tunnel.config = config
             backend.setState(tunnel, Tunnel.State.UP, config)
+            // Proton's wireguard-go state manager keeps the device INACTIVE
+            // until SetNetworkAvailable(true) — required after every UP.
+            backend.setNetworkAvailable(true)
             lastServerId = server.id
             _state.value = VpnState.Connected(
                 serverName = server.name,
