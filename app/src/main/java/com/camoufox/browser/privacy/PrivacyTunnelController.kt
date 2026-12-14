@@ -281,39 +281,47 @@ class PrivacyTunnelController(private val context: Context) {
      * reaches the tunnel" when a trace or Tor bootstrap stalls.
      */
     private fun startWarpDiagnostics() {
-        scope.launch {
-            kotlinx.coroutines.delay(4_000)
+        fun dumpUapi(tag: String) {
             runCatching {
                 val hf = GoBackend::class.java.getDeclaredField("currentTunnelHandle")
                 hf.isAccessible = true
                 val handle = hf.getInt(backend)
                 val cfg = com.proton.gopenpgp.wgAndroid.WgAndroid.wgGetConfig(handle)
-                Log.i(TAG, "WARP-DIAG uapi=${cfg.replace('\n', ' ')}")
-                Log.i(
-                    TAG,
-                    "WARP-DIAG wgSockets v4=${com.proton.gopenpgp.wgAndroid.WgAndroid.wgGetSocketV4(handle)}" +
-                        " v6=${com.proton.gopenpgp.wgAndroid.WgAndroid.wgGetSocketV6(handle)}",
-                )
-            }.onFailure { Log.i(TAG, "WARP-DIAG uapi-fail: $it") }
-            runCatching {
-                val ips = java.net.InetAddress.getAllByName("www.cloudflare.com")
-                Log.i(TAG, "WARP-DIAG dns=${ips.joinToString()}")
-            }.onFailure { Log.i(TAG, "WARP-DIAG dns-fail: $it") }
-            runCatching {
-                java.net.Socket().use { s ->
-                    s.connect(java.net.InetSocketAddress("1.1.1.1", 443), 5_000)
-                }
-                Log.i(TAG, "WARP-DIAG tcp 1.1.1.1:443 OK")
-            }.onFailure { Log.i(TAG, "WARP-DIAG tcp 1.1.1.1:443 FAIL: $it") }
+                Log.i(TAG, "WARP-DIAG $tag uapi=${cfg.replace('\n', ' ')}")
+            }.onFailure { Log.i(TAG, "WARP-DIAG $tag uapi-fail: $it") }
+        }
+        scope.launch {
+            kotlinx.coroutines.delay(4_000)
             runCatching {
                 val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
-                val lp = cm.getLinkProperties(cm.activeNetwork)
+                val an = cm.activeNetwork
+                val caps = cm.getNetworkCapabilities(an)
+                val lp = cm.getLinkProperties(an)
                 Log.i(
                     TAG,
-                    "WARP-DIAG active=${cm.activeNetwork} iface=${lp?.interfaceName}" +
-                        " dns=${lp?.dnsServers} routes=${lp?.routes}",
+                    "WARP-DIAG net active=$an vpn=${caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)}" +
+                        " iface=${lp?.interfaceName} dns=${lp?.dnsServers} routes=${lp?.routes}",
                 )
             }.onFailure { Log.i(TAG, "WARP-DIAG net-fail: $it") }
+            dumpUapi("t4")
+            kotlinx.coroutines.withTimeoutOrNull(6_000) {
+                runCatching {
+                    val ips = java.net.InetAddress.getAllByName("www.cloudflare.com")
+                    Log.i(TAG, "WARP-DIAG dns=${ips.joinToString()}")
+                }.onFailure { Log.i(TAG, "WARP-DIAG dns-fail: $it") }
+            } ?: Log.i(TAG, "WARP-DIAG dns TIMEOUT")
+            kotlinx.coroutines.withTimeoutOrNull(6_000) {
+                runCatching {
+                    java.net.Socket().use { s ->
+                        s.connect(java.net.InetSocketAddress("1.1.1.1", 443), 5_000)
+                    }
+                    Log.i(TAG, "WARP-DIAG tcp 1.1.1.1:443 OK")
+                }.onFailure { Log.i(TAG, "WARP-DIAG tcp 1.1.1.1:443 FAIL: $it") }
+            } ?: Log.i(TAG, "WARP-DIAG tcp TIMEOUT")
+            // Second UAPI dump after the25s persistent-keepalive would have
+            // fired: tx>0 with rx=0 proves UDP leaves but no reply comes back.
+            kotlinx.coroutines.delay(23_000)
+            dumpUapi("t27")
         }
     }
 
