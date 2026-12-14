@@ -1,5 +1,6 @@
 package com.camoufox.browser.privacy
 
+import android.util.Log
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.IOException
@@ -31,13 +32,26 @@ object Egress {
 
     /** Direct (or through the active VpnService TUN) Cloudflare trace. */
     fun cloudflareTrace(timeoutMs: Int = 15_000): Trace {
-        val body = httpGet(
-            host = "www.cloudflare.com",
-            path = "/cdn-cgi/trace",
-            useTls = true,
-            timeoutMs = timeoutMs,
-        )
-        return parseTrace(body)
+        // The first request right after a tunnel comes up can race the
+        // WireGuard session establishment and come back empty/truncated;
+        // one retry with a logged warning keeps the probe honest.
+        var last: IOException? = null
+        repeat(2) { attempt ->
+            try {
+                return parseTrace(
+                    httpGet(
+                        host = "www.cloudflare.com",
+                        path = "/cdn-cgi/trace",
+                        useTls = true,
+                        timeoutMs = timeoutMs,
+                    ),
+                )
+            } catch (e: IOException) {
+                last = e
+                Log.w("Egress", "cloudflareTrace attempt ${attempt + 1} failed: $e")
+            }
+        }
+        throw last!!
     }
 
     /** Same trace, but through a SOCKS5 proxy (Tor). */
@@ -117,7 +131,14 @@ object Egress {
             val body = s.getInputStream().readBytes()
             val text = String(body, Charsets.UTF_8)
             val idx = text.indexOf("\r\n\r\n")
-            if (idx < 0) throw IOException("malformed HTTP response")
+            if (idx < 0) {
+                // Surface what actually came back (empty? binary? truncated?)
+                // so a black-hole vs. a bad payload is distinguishable.
+                val head = text.take(240).map { c ->
+                    if (c.code in 32..126) c else '·'
+                }.joinToString("")
+                throw IOException("malformed HTTP response (len=${body.size}, head=$head)")
+            }
             val code = text.substringAfter("HTTP/1.").substringAfter(' ').take(3).toIntOrNull()
             if (code == null || code !in 200..399) {
                 throw IOException("HTTP ${code ?: "?"} from $host$path")
