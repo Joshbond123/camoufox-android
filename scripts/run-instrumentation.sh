@@ -45,11 +45,6 @@ grant_vpn_appop() {
   echo "--- end grant_vpn_appop ---"
 }
 
-# Install the app + test APKs first so the AppOp can be set before any test
-# runs (the package does not exist yet on a fresh emulator).
-./gradlew --no-daemon installDebug installDebugAndroidTest || true
-grant_vpn_appop
-
 TRACE_FILTER="kill,tgkill,tkill,exit_group"
 
 rc=0
@@ -61,6 +56,13 @@ for cls in \
 do
   short="${cls##*.}"
   echo "=== connectedDebugAndroidTest: $cls ==="
+  # connectedDebugAndroidTest UNINSTALLS the app + test APKs when it
+  # finishes, so a grant from a previous step is gone by the next class
+  # ("No UID for com.camoufox.browser"). Install first, grant the AppOp,
+  # then run tests: our install makes the task's own install up-to-date,
+  # so nothing wipes the grant before the instrumentation starts.
+  ./gradlew --no-daemon installDebug installDebugAndroidTest || true
+  grant_vpn_appop
   # Per-class clean buffers so the failure dump only contains this window.
   adb logcat -c || true
   adb shell dmesg -c >/dev/null 2>&1 || true
