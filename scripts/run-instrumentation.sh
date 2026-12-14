@@ -6,15 +6,13 @@
 # Every class is attempted even after a failure (rc aggregates), so one
 # broken class cannot hide results from the others.
 #
-# Live forensics: every app process is SIGKILLed ~7.5s after start with no
-# trace in logcat (no lmkd, no am_kill for main, no kernel OOM). strace of
-# the main process (run31) proved the SIGKILL is EXTERNAL — no kill/tgkill
-# syscall from inside the process tree. The watcher therefore attaches
-# strace (adb root, filter=kill/tgkill/tkill/exit_group) to EVERY suspect:
-#   - the app's main pid (and every :service child as it appears),
-#   - system_server,
-#   - lmkd.
-# Whoever called kill(<victim>, SIGKILL) shows up in one of these files.
+# Live forensics (kept after the fix): the silent ~7.5s SIGKILL was
+# caused by the helper processes booting a second main-type Gecko — the
+# profile-lock loser (ProfileUnlockerAndroid) SIGKILLed the real main.
+# CamoufoxApp now boots Gecko only in the main process; the watcher below
+# remains as proof/coverage: strace (adb root, filter=kill/tgkill/tkill/
+# exit_group) attaches to the main pid, every :service child, system_server
+# and lmkd, so any future external kill shows up in crash-logs/.
 #
 # NOTE: invoked as a single command by android-emulator-runner (it executes
 # `script:` line-by-line, so the whole flow must live in this file).
@@ -26,6 +24,28 @@ adb root >/dev/null 2>&1 || true
 adb wait-for-device >/dev/null 2>&1 || true
 
 mkdir -p crash-logs
+
+# Pre-grant VPN consent through the system AppOp (environment grant — the
+# tests still assert a real VpnService.prepare()==null and a live tunnel).
+# The system ConfirmDialog resolves its caller with getCallingPackage(),
+# which is null when the consent intent is fired from a non-activity
+# context, so the dialog self-finishes immediately (Vpn.prepare(null, null)
+# returns true "for backward compatibility") and no grant ever happens.
+# OP_ACTIVATE_VPN is exactly the pre-consent path Vpn.prepare() consults
+# (isVpnPreConsented / isVpnUserPreConsented on API 35 / API 26), so
+# allowing it makes prepare() return null up front — no dialog needed.
+grant_vpn_appop() {
+  adb shell appops set com.camoufox.browser android:activate_vpn allow \
+      >/dev/null 2>&1 \
+    || adb shell appops set com.camoufox.browser activate_vpn allow \
+      >/dev/null 2>&1 \
+    || true
+}
+
+# Install the app + test APKs first so the AppOp can be set before any test
+# runs (the package does not exist yet on a fresh emulator).
+./gradlew --no-daemon installDebug installDebugAndroidTest || true
+grant_vpn_appop
 
 TRACE_FILTER="kill,tgkill,tkill,exit_group"
 
@@ -129,6 +149,11 @@ do
     done
   ) &
   WATCH_PID=$!
+
+  # Belt-and-braces: re-apply after each gradle (re)install — a same-uid
+  # replace keeps AppOps, but this is cheap and makes the grant order-
+  # independent of which class runs first.
+  grant_vpn_appop
 
   if ! ./gradlew --no-daemon connectedDebugAndroidTest \
       -Pandroid.testInstrumentationRunnerArguments.class="$cls"; then
