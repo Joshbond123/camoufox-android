@@ -122,6 +122,13 @@ dependencies {
     // Proton VPN official WireGuard tunnel library (Apache-2.0).
     implementation("me.proton.vpn:wireguard-android:1.0.20230512.29")
 
+    // WireGuard-Go JNI bridge (WgAndroid + libgojni.so) that the library's
+    // GoBackend calls into. Published as compileOnly by wireguard-android
+    // itself, so consumers must ship it explicitly — without it
+    // setStateInternal dies with NoClassDefFoundError on the first tunnel UP.
+    // Pinned to the exact version wireguard-android compiles against.
+    implementation("me.proton.vpn:go-vpn-lib:0.1.62")
+
     // Embedded Tor API (TorService + control classes) from
     // guardianproject/tor-android (BSD-3-Clause). The jar (classes only —
     // no resources, no bundled geoip) and the libtor.so binaries are
