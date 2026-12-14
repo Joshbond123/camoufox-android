@@ -35,11 +35,14 @@ mkdir -p crash-logs
 # (isVpnPreConsented / isVpnUserPreConsented on API 35 / API 26), so
 # allowing it makes prepare() return null up front — no dialog needed.
 grant_vpn_appop() {
-  adb shell appops set com.camoufox.browser android:activate_vpn allow \
-      >/dev/null 2>&1 \
-    || adb shell appops set com.camoufox.browser activate_vpn allow \
-      >/dev/null 2>&1 \
-    || true
+  echo "--- grant_vpn_appop ---"
+  adb shell appops set com.camoufox.browser android:activate_vpn allow 2>&1 \
+    || adb shell appops set com.camoufox.browser activate_vpn allow 2>&1 \
+    || echo "appops set FAILED"
+  # Verification (visible in the job log): must read "mode=allow".
+  adb shell appops get com.camoufox.browser android:activate_vpn 2>&1 \
+    || adb shell appops get com.camoufox.browser 2>&1 | grep -i activate || true
+  echo "--- end grant_vpn_appop ---"
 }
 
 # Install the app + test APKs first so the AppOp can be set before any test
