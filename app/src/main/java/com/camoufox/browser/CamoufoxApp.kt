@@ -43,6 +43,17 @@ class CamoufoxApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        if (!isMainProcess()) {
+            // GeckoView forks its own helper processes into this package
+            // (:crashhelper, :sandboxed_tab_*), and they run this
+            // Application too. Booting a second main-type GeckoRuntime in
+            // there makes nsProfileLock::LockWithFcntl fail against the
+            // real main process, and Gecko's Android unlocker
+            // (ProfileUnlockerAndroid::Unlock, toolkit/profile/) then
+            // SIGKILLs the main process — the silent ~7s instrumented-test
+            // deaths. Nothing in this class is needed outside main.
+            return
+        }
         createNotificationChannels()
         fingerprintSettings = FingerprintSettings(this)
         database = BrowserDatabase(this)
@@ -73,8 +84,27 @@ class CamoufoxApp : Application() {
     }
 
     override fun onTerminate() {
-        engine.shutdown()
+        if (this::engine.isInitialized) {
+            engine.shutdown()
+        }
         super.onTerminate()
+    }
+
+    /**
+     * True when running in the package's main process. Gecko's helper
+     * processes share this Application class but must never boot the
+     * engine (see onCreate).
+     */
+    private fun isMainProcess(): Boolean {
+        val name = runCatching {
+            java.io.RandomAccessFile("/proc/self/cmdline", "r").use { file ->
+                val buf = ByteArray(512)
+                val read = file.read(buf)
+                if (read <= 0) "" else String(buf, 0, read).substringBefore('\u0000')
+            }
+        }.getOrDefault("")
+        // Fail open: if cmdline is unreadable, keep historical behavior.
+        return name.isEmpty() || name == packageName
     }
 
     private fun createNotificationChannels() {
