@@ -58,6 +58,9 @@ jobs:
       - name: Fetch Tor binaries + API jar (pinned, sha256-verified)
         run: bash scripts/fetch-tor.sh
 
+      - name: Shrink GeckoView omni.ja (strip unused components)
+        run: bash scripts/shrink-geckoview.sh
+
       - name: Build lyrebird (obfs4) for all three ABIs
         run: bash scripts/build-lyrebird.sh
 
@@ -70,20 +73,22 @@ jobs:
       - name: Assemble debug APK (emulator install target)
         run: ./gradlew --no-daemon assembleDebug
 
-      - name: Enforce <110MB per published APK
+      - name: Enforce <100MB per published APK
         run: |
           set -euo pipefail
           # The x86_64 release APK is an emulator-only artifact that is
           # never published (release-artifacts ships arm64 + armv7); drop
           # it before the gate. Debug APKs are CI install targets for the
           # emulator matrix — sizes are reported but not gated.
-          # Limit raised from 100 to 110MB: the WARP tunnel needs Proton's
-          # go-vpn-lib (libgojni.so ≈ +4MB compressed per ABI), which the
-          # user approved as part of the deliverable.
+          # Budget re-tightened110 -> 100MB: scripts/shrink-geckoview.sh
+          # strips unused omni.ja components (devtools, non-English l10n
+          # and hyphenation, translate models, moz-src) and jniLibs
+          # excludes drop the unreferenced libcrashtools.so (~10MB saved
+          # per ABI), undoing the temporary110MB allowance for go-vpn-lib.
           rm -f app/build/outputs/apk/release/app-x86_64-release.apk
-          limit=$((110 * 1024 * 1024))
+          limit=$((100 * 1024 * 1024))
           fail=0
-          echo "== Release APKs (published deliverables — must be <110MB) =="
+          echo "== Release APKs (published deliverables — must be <100MB) =="
           for apk in app/build/outputs/apk/release/app-arm64-v8a-release.apk \
                      app/build/outputs/apk/release/app-armeabi-v7a-release.apk; do
             if [ ! -e "$apk" ]; then
@@ -95,7 +100,7 @@ jobs:
             mb=$(awk "BEGIN{printf \"%.1f\", $size/1048576}")
             printf '%10d bytes (%s MB)  %s\n' "$size" "$mb" "$apk"
             if [ "$size" -ge "$limit" ]; then
-              echo "::error::$apk is ${mb}MB — must be under 110MB"
+              echo "::error::$apk is ${mb}MB — must be under 100MB"
               fail=1
             fi
           done
@@ -106,7 +111,7 @@ jobs:
             mb=$(awk "BEGIN{printf \"%.1f\", $size/1048576}")
             printf '%10d bytes (%s MB)  %s\n' "$size" "$mb" "$apk"
           done
-          [ "$fail" -eq 0 ] && echo "All published APKs are under 110MB"
+          [ "$fail" -eq 0 ] && echo "All published APKs are under 100MB"
           exit "$fail"
 
       - name: Upload unit test report
@@ -192,6 +197,9 @@ jobs:
       - name: Fetch Tor binaries + API jar (pinned, sha256-verified)
         run: bash scripts/fetch-tor.sh
 
+      - name: Shrink GeckoView omni.ja (strip unused components)
+        run: bash scripts/shrink-geckoview.sh
+
       - name: Build lyrebird (obfs4) for all three ABIs
         run: bash scripts/build-lyrebird.sh
 
@@ -245,15 +253,15 @@ jobs:
           name: camoufox-android-release
           path: dist
 
-      - name: Verify downloaded APKs are under 110MB
+      - name: Verify downloaded APKs are under 100MB
         run: |
           set -euo pipefail
-          limit=$((110 * 1024 * 1024))
+          limit=$((100 * 1024 * 1024))
           for apk in dist/*.apk; do
             size=$(stat -c%s "$apk")
             mb=$(awk "BEGIN{printf \"%.1f\", $size/1048576}")
             printf '%s  %s MB\n' "$apk" "$mb"
-            [ "$size" -lt "$limit" ] || { echo "::error::$apk exceeds 110MB"; exit 1; }
+            [ "$size" -lt "$limit" ] || { echo "::error::$apk exceeds 100MB"; exit 1; }
           done
 
       - name: Upload final artifacts

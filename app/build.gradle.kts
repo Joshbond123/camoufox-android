@@ -15,6 +15,9 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // English-only app resources (the product ships an English UI);
+        // trims translated string tables out of resources.arsc.
+        resConfigs("en")
     }
 
     buildTypes {
@@ -59,6 +62,10 @@ android {
             // wireguard-go): upstream ships them release-ready and the
             // toolchain strip step has proven unreliable for Go ELFs.
             keepDebugSymbols += setOf("**/*.so")
+            // GeckoView ships libcrashtools.so that nothing references
+            // (zero hits in classes.dex, every other .so, and omni.ja) —
+            // drop it: ~2.5MB compressed per published ABI.
+            excludes += "**/libcrashtools.so"
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
