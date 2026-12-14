@@ -1,9 +1,5 @@
 package com.camoufox.browser.vpn.warp
 
-import org.bouncycastle.jce.provider.BouncyCastleProvider
-import java.security.KeyPairGenerator
-import java.security.Security
-import java.security.spec.NamedParameterSpec
 import java.time.Instant
 import java.util.Base64
 import java.util.Locale
@@ -135,25 +131,12 @@ class WarpClient(private val transport: WarpTransport = WarpHttp()) {
     )
 
     private fun generateKeyPair(): Pair<String, String> {
-        if (Security.getProvider(BouncyCastleProvider.PROVIDER_NAME) == null) {
-            Security.addProvider(BouncyCastleProvider())
-        }
-        val kpg = KeyPairGenerator.getInstance("X25519", BouncyCastleProvider.PROVIDER_NAME)
-        kpg.initialize(NamedParameterSpec("X25519"))
-        val kp = kpg.generateKeyPair()
-        // JCE encodes X25519 keys as PKCS#8/SPKI DER; WireGuard needs the
-        // RAW 32 bytes. In both DER shapes the raw key is the trailing 32
-        // bytes (fixed headers precede it), so truncation is exact.
-        // java.util.Base64 (API 26+) also works in plain JVM unit tests.
-        val priv = Base64.getEncoder().encodeToString(rawX25519(kp.private.encoded))
-        val pub = Base64.getEncoder().encodeToString(rawX25519(kp.public.encoded))
-        return priv to pub
-    }
-
-    private fun rawX25519(encoded: ByteArray): ByteArray = when {
-        encoded.size == 32 -> encoded
-        encoded.size > 32 -> encoded.copyOfRange(encoded.size - 32, encoded.size)
-        else -> error("unexpected X25519 key encoding size ${encoded.size}")
+        // Pure-Kotlin RFC 7748 keygen: the JCE route is broken on Android —
+        // the provider registered under the name "BC" is the platform's
+        // stripped BouncyCastle, which throws
+        // "no such algorithm: X25519 for provider BC".
+        val (priv, pub) = X25519.generateKeyPair()
+        return Base64.getEncoder().encodeToString(priv) to Base64.getEncoder().encodeToString(pub)
     }
 
     companion object {
