@@ -73,6 +73,14 @@ jobs:
       - name: Assemble debug APK (emulator install target)
         run: ./gradlew --no-daemon assembleDebug
 
+      # Kept out of the publish set: used only by the emulator install
+      # smoke test (same signing + packaging pipeline as the arm APKs).
+      - name: Upload x86_64 release APK (install smoke input)
+        uses: actions/upload-artifact@v4
+        with:
+          name: camoufox-android-release-x86
+          path: app/build/outputs/apk/release/app-x86_64-release.apk
+
       - name: Enforce <100MB per published APK
         run: |
           set -euo pipefail
@@ -203,6 +211,12 @@ jobs:
       - name: Build lyrebird (obfs4) for all three ABIs
         run: bash scripts/build-lyrebird.sh
 
+      - name: Download x86_64 release APK (install smoke input)
+        uses: actions/download-artifact@v4
+        with:
+          name: camoufox-android-release-x86
+          path: release-apk
+
       - name: Run instrumentation tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -214,8 +228,11 @@ jobs:
           disable-animations: true
           # One class per invocation + logcat capture — must be a script file:
           # android-exec-runner executes `script:` line-by-line, so multi-line
-          # shell constructs break when inlined here.
-          script: bash scripts/run-instrumentation.sh
+          # shell constructs break when inlined here. Second line installs the
+          # release APK to prove the published artifact is installable.
+          script: |
+            bash scripts/run-instrumentation.sh
+            bash scripts/install-smoke.sh
 
       - name: Upload instrumentation report
         if: always()
